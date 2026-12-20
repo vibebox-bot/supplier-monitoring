@@ -300,6 +300,8 @@ def parse_category(cat_url):
 # =========================
 def run_parser():
 
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+
     if is_locked():
         return
 
