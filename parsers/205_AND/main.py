@@ -22,6 +22,9 @@ BASE = "https://andopt2.com.ua"
 CATEGORY_LIMIT = None
 
 
+EMAIL = os.getenv("AND_EMAIL")
+PASSWORD = os.getenv("AND_PASSWORD")
+
 OUTPUT_DIR = os.path.abspath("output/205_AND")
 FILE_PATH = os.path.join(OUTPUT_DIR, "205_AND_LIVE.xlsx")
 STATUS_PATH = os.path.join(OUTPUT_DIR, "status.json")
