@@ -1,8 +1,16 @@
 
-name: 205_AND Parser
+name: Supplier Parser
 
 on:
   workflow_dispatch:
+    inputs:
+      supplier:
+        description: "Поставщик для проверки"
+        required: true
+        type: choice
+        options:
+          - 205_AND
+        default: 205_AND
 
 jobs:
   run-parser:
@@ -23,20 +31,21 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run 205_AND parser
+      - name: Run supplier parser
         env:
+          SUPPLIER: ${{ inputs.supplier }}
           AND_EMAIL: ${{ secrets.AND_EMAIL }}
           AND_PASSWORD: ${{ secrets.AND_PASSWORD }}
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
         run: |
-          python parsers/205_AND/run.py github
+          python "parsers/${SUPPLIER}/run.py" github
 
       - name: Save Excel results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: 205_AND-results
-          path: output/205_AND/
+          name: supplier-results
+          path: output/
           if-no-files-found: warn
           retention-days: 7
