@@ -429,6 +429,10 @@ def run_parser():
 
         os.replace(tmp, FILE_PATH)
 
+        print("📊 Excel сохранён")
+
+        send_to_google(ws)
+
         save_status(False, 100, USER, FILE_PATH)
 
         print("✅ Готово.Харьковская 205 AND")
