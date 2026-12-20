@@ -294,7 +294,64 @@ def parse_category(cat_url):
             ])
 
     return all_items
-  
+
+# =========================
+# GOOGLE SHEETS
+# =========================
+
+def send_to_google(ws):
+
+    google_url = os.getenv("GOOGLE_SCRIPT_URL")
+    google_key = os.getenv("GOOGLE_API_KEY")
+
+    if not google_url or not google_key:
+        raise Exception("Не заданы настройки Google Sheets")
+
+    products = []
+
+    for row in ws.iter_rows(min_row=2, values_only=True):
+
+        sku, title, price, status, url = row
+
+        if not title:
+            continue
+
+        products.append({
+            "sku": str(sku or ""),
+            "title": str(title or ""),
+            "price": str(price or ""),
+            "currency": "",
+            "availability": str(status or "Неизвестно"),
+            "url": str(url or "")
+        })
+
+    if not products:
+        raise Exception("Нет товаров для отправки в Google Таблицу")
+
+    payload = {
+        "api_key": google_key,
+        "supplier": "205_AND",
+        "products": products
+    }
+
+    print(f"📤 Отправляем в Google Таблицу: {len(products)} товаров")
+
+    response = requests.post(
+        google_url,
+        json=payload,
+        timeout=300
+    )
+
+    response.raise_for_status()
+
+    result = response.json()
+
+    if not result.get("success"):
+        raise Exception(f"Ошибка Google Sheets: {result}")
+
+    print(f"✅ Google Таблица обновлена: {result}")
+
+
 # =========================
 # MAIN
 # =========================
