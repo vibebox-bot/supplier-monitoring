@@ -6,6 +6,7 @@ import requests
 from datetime import datetime
 from bs4 import BeautifulSoup
 from openpyxl import Workbook
+import base64
 
 import sys
 
@@ -299,7 +300,11 @@ def parse_category(cat_url):
 # GOOGLE SHEETS
 # =========================
 
+
 def send_to_google(ws):
+
+    import base64
+    from datetime import datetime
 
     google_url = os.getenv("GOOGLE_SCRIPT_URL")
     google_key = os.getenv("GOOGLE_API_KEY")
@@ -307,6 +312,35 @@ def send_to_google(ws):
     if not google_url or not google_key:
         raise Exception("Не заданы настройки Google Sheets")
 
+    # Дата и время парсинга
+    now = datetime.now()
+    date_text = now.strftime("%d.%m.%Y")
+    time_text = now.strftime("%H:%M:%S")
+
+    # Добавляем отдельный лист с информацией о парсинге
+    wb = ws.parent
+
+    if "Информация о парсинге" in wb.sheetnames:
+        info_ws = wb["Информация о парсинге"]
+        info_ws.delete_rows(1, info_ws.max_row)
+    else:
+        info_ws = wb.create_sheet("Информация о парсинге")
+
+    info_ws.append(["Параметр", "Значение"])
+    info_ws.append(["Поставщик", "Харьковская 205 AND"])
+    info_ws.append(["Дата парсинга", date_text])
+    info_ws.append(["Время парсинга", time_text])
+
+    info_ws.column_dimensions["A"].width = 25
+    info_ws.column_dimensions["B"].width = 30
+
+    # Сохраняем Excel с новой информацией
+    if not FILE_PATH:
+        raise Exception("Не найден путь к Excel-файлу")
+
+    wb.save(FILE_PATH)
+
+    # Собираем товары
     products = []
 
     for row in ws.iter_rows(min_row=2, values_only=True):
@@ -328,6 +362,7 @@ def send_to_google(ws):
     if not products:
         raise Exception("Нет товаров для отправки в Google Таблицу")
 
+    # Сначала отправляем товары для сравнения
     payload = {
         "api_key": google_key,
         "supplier": "205_AND",
@@ -343,13 +378,46 @@ def send_to_google(ws):
     )
 
     response.raise_for_status()
-
     result = response.json()
 
     if not result.get("success"):
         raise Exception(f"Ошибка Google Sheets: {result}")
 
-    print(f"✅ Google Таблица обновлена: {result}")
+    print(f"✅ Товары обновлены: {result}")
+
+    # Подготавливаем Excel для Google Диска
+    filename = f"205_AND_{now.strftime('%d-%m-%Y_%H-%M-%S')}.xlsx"
+
+    with open(FILE_PATH, "rb") as file:
+        excel_base64 = base64.b64encode(file.read()).decode("utf-8")
+
+    # Отправляем полный Excel на Google Диск
+    upload_payload = {
+        "api_key": google_key,
+        "action": "upload_excel",
+        "supplier": "205_AND",
+        "filename": filename,
+        "products_count": len(products),
+        "file_base64": excel_base64
+    }
+
+    print("📤 Отправляем полный Excel на Google Диск...")
+
+    upload_response = requests.post(
+        google_url,
+        json=upload_payload,
+        timeout=300
+    )
+
+    upload_response.raise_for_status()
+    upload_result = upload_response.json()
+
+    if not upload_result.get("success"):
+        raise Exception(f"Ошибка загрузки Excel: {upload_result}")
+
+    print(f"✅ Excel сохранён на Google Диске: {filename}")
+    print(f"📥 Ссылка: {upload_result.get('download_url')}")
+
 
 
 # =========================
