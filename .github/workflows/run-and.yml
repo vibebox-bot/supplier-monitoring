@@ -1,4 +1,3 @@
-
 name: Supplier Parser
 
 on:
@@ -12,6 +11,7 @@ on:
           - 205_AND
           - euromax
           - DTOP
+          - KARAMAN
         default: 205_AND
 
 jobs:
@@ -40,6 +40,8 @@ jobs:
           AND_PASSWORD: ${{ secrets.AND_PASSWORD }}
           DTOP_EMAIL: ${{ secrets.DTOP_EMAIL }}
           DTOP_PASSWORD: ${{ secrets.DTOP_PASSWORD }}
+          KARAMAN_EMAIL: ${{ secrets.KARAMAN_EMAIL }}
+          KARAMAN_PASSWORD: ${{ secrets.KARAMAN_PASSWORD }}
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
         run: |
