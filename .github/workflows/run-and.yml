@@ -10,6 +10,7 @@ on:
         type: choice
         options:
           - 205_AND
+          - euromax
         default: 205_AND
 
 jobs:
