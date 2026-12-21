@@ -11,6 +11,7 @@ on:
         options:
           - 205_AND
           - euromax
+          - DTOP
         default: 205_AND
 
 jobs:
@@ -37,6 +38,8 @@ jobs:
           SUPPLIER: ${{ inputs.supplier }}
           AND_EMAIL: ${{ secrets.AND_EMAIL }}
           AND_PASSWORD: ${{ secrets.AND_PASSWORD }}
+          DTOP_EMAIL: ${{ secrets.DTOP_EMAIL }}
+          DTOP_PASSWORD: ${{ secrets.DTOP_PASSWORD }}
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
         run: |
