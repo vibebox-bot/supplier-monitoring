@@ -1,6 +1,5 @@
 
 import os
-import json
 import uuid
 import base64
 import requests
@@ -41,7 +40,7 @@ def get_products():
         availability_raw = str(item[6]).strip().lower()
         url = str(item[9]).strip()
 
-        if not sku or not title or not price_raw:
+        if not sku or not title or not price_raw or not url:
             continue
 
         try:
@@ -68,8 +67,23 @@ def get_products():
     if not products:
         raise RuntimeError("Не удалось получить товары из прайса!")
 
-    print("Подготовлено товаров:", len(products))
-    return products
+    print("Всего подготовлено товаров:", len(products))
+
+    # Убираем дубли URL только для Google Таблицы
+    unique_products = []
+    seen_urls = set()
+
+    for product in products:
+        url = product["url"]
+
+        if url not in seen_urls:
+            seen_urls.add(url)
+            unique_products.append(product)
+
+    print("Уникальных товаров для Google:", len(unique_products))
+    print("Повторяющихся URL:", len(products) - len(unique_products))
+
+    return products, unique_products
 
 
 def post_to_google(payload):
@@ -177,11 +191,12 @@ def upload_excel(products):
 def main():
     print("EUROMAX: запуск парсера")
 
-    products = get_products()
-    send_to_google(products)
+    all_products, unique_products = get_products()
+
+    send_to_google(unique_products)
 
     try:
-        upload_excel(products)
+        upload_excel(all_products)
     except Exception as error:
         print("Предупреждение: Excel не загружен:", error)
 
