@@ -695,13 +695,11 @@ def run_parser():
 
             for sku, title, price, status, url in items:
 
-                key = (
-                    sku.strip().lower(),
-                    price.strip().lower()
-                )
+                # Проверка дубля по ссылке на товар
+                key = url.strip().lower()
 
-                if not sku:
-                    key = ("URL", url.strip().lower())
+                if not key:
+                    continue
 
                 if key in seen:
                     continue
