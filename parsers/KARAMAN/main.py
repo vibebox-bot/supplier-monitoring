@@ -103,21 +103,41 @@ def login():
             "Не заданы KARAMAN_EMAIL или KARAMAN_PASSWORD."
         )
 
+    from bs4 import BeautifulSoup
+
+    # Открываем главную страницу
     response = session.get(BASE + "/", timeout=40)
     response.raise_for_status()
 
+    # Открываем страницу авторизации
     response = session.get(LOGIN_URL, timeout=40)
     response.raise_for_status()
 
-    from bs4 import BeautifulSoup
-
     soup = BeautifulSoup(response.text, "html.parser")
 
-    form = soup.select_one('form[action*="account/login"]')
+    # Ищем форму входа
+    form = soup.select_one("#account-login form")
 
     if not form:
-        raise RuntimeError("Форма входа Karaman не найдена.")
+        form = soup.select_one('form[action*="account/login"]')
 
+    if not form:
+        form = soup.find(
+            "form",
+            lambda f: (
+                f
+                and f.find("input", {"name": "email"})
+                and f.find("input", {"name": "password"})
+            )
+        )
+
+    if not form:
+        raise RuntimeError(
+            "Форма входа Karaman не найдена. "
+            "Проверьте доступность страницы авторизации."
+        )
+
+    # Собираем скрытые поля формы
     payload = {}
 
     for inp in form.select("input[name]"):
@@ -127,10 +147,13 @@ def login():
         if name and input_type == "hidden":
             payload[name] = inp.get("value", "")
 
+    # Добавляем логин и пароль
     payload["email"] = EMAIL
     payload["password"] = PASSWORD
 
     action = absolute_url(form.get("action", "")) or LOGIN_URL
+
+    print("📨 Отправка данных авторизации...", flush=True)
 
     response = session.post(
         action,
@@ -143,6 +166,7 @@ def login():
 
     soup = BeautifulSoup(response.text, "html.parser")
 
+    # Проверяем сообщения об ошибке
     error = (
         soup.select_one(".alert-danger")
         or soup.select_one(".text-danger")
@@ -154,6 +178,7 @@ def login():
             + clean(error.get_text(" ", strip=True))
         )
 
+    # Проверяем доступ к личному кабинету
     account = session.get(
         BASE + "/index.php?route=account/account",
         timeout=40
@@ -163,10 +188,12 @@ def login():
     account_soup = BeautifulSoup(account.text, "html.parser")
 
     if account_soup.select_one('form[action*="account/login"]'):
-        raise RuntimeError("Авторизация Karaman не подтверждена.")
+        raise RuntimeError(
+            "Авторизация Karaman не подтверждена. "
+            "Сайт снова показывает форму входа."
+        )
 
     print("✅ Авторизация подтверждена", flush=True)
-
 
 # ==========================================================
 # DOWNLOAD EXCEL FEED
