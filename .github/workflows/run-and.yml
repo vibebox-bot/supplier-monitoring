@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       supplier:
-        description: "Поставщик для проверки или ALL для всех"
+        description: "Поставщик или ALL для всех"
         required: true
         type: string
         default: ALL
@@ -53,6 +53,11 @@ jobs:
               exit 1
             fi
             SUPPLIERS="$SUPPLIER"
+          fi
+
+          if [ -z "$SUPPLIERS" ]; then
+            echo "Не найдено ни одного парсера."
+            exit 1
           fi
 
           for NAME in $SUPPLIERS; do
