@@ -86,7 +86,7 @@ def parse_product(product):
         "sku": code,
         "title": product["title"],
         "price": "",
-        "currency": "UAH",
+        "currency": "USD",
         "availability": "Не удалось проверить",
         "url": url
     }
