@@ -323,10 +323,25 @@ def parse_category(cat_url):
             if sku_el:
                 sku = clean(sku_el.get_text())
 
+        price_new = card.select_one(".price-new")
+
+        if price_new:
+            price = clean(price_new.get_text())
+        else:
             price_el = card.select_one(".price")
 
             if price_el:
                 price = clean(price_el.get_text())
+
+                # Если сайт вывел старую и новую цену вместе,
+                # оставляем только последнюю (актуальную)
+                prices = re.findall(
+                    r"\d+(?:[.,]\d+)?",
+                    price
+                )
+
+                if len(prices) > 1:
+                    price = prices[-1]
 
             status_el = card.select_one(".add_to_cart span")
 
