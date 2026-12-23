@@ -40,6 +40,8 @@ jobs:
           KARAMAN_PASSWORD: ${{ secrets.KARAMAN_PASSWORD }}
           DELLTA_EMAIL: ${{ secrets.DELLTA_EMAIL }}
           DELLTA_PASSWORD: ${{ secrets.DELLTA_PASSWORD }}
+          MELAD_EMAIL: ${{ secrets.MELAD_EMAIL }}
+          MELAD_PASSWORD: ${{ secrets.MELAD_PASSWORD }}          
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
         run: |
