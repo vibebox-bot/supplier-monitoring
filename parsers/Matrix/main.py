@@ -370,7 +370,7 @@ def run_parser():
                     "sku": product["sku"],
                     "title": product["title"],
                     "price": "",
-                    "currency": "UAH",
+                    "currency": "USD",
                     "availability": "Не удалось проверить",
                     "url": product["url"]
                 })
