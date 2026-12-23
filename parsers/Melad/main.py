@@ -210,10 +210,12 @@ def get_categories():
                 href = a.get("href", "").strip()
 
                 if href:
-                    if href.startswith("/"):
-                        href = BASE + href
+                    from urllib.parse import urljoin
 
-                    categories.append(href)
+                    href = urljoin(BASE + "/", href)
+
+                    if href.startswith("http"):
+                        categories.append(href)
 
             child = li.find(
                 "div",
