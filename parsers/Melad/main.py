@@ -272,6 +272,7 @@ def get_last_page(soup):
 # =========================
 
 
+
 def parse_category(cat_url):
 
     all_items = []
@@ -359,6 +360,7 @@ def parse_category(cat_url):
             ])
 
     return all_items
+
 
 
 
