@@ -192,6 +192,8 @@ def parse_product(product):
 
 
 def send_google_request(data):
+    data["api_key"] = GOOGLE_API_KEY
+
     response = requests.post(
         GOOGLE_SCRIPT_URL,
         json=data,
