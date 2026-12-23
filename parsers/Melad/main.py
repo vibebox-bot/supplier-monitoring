@@ -271,6 +271,7 @@ def get_last_page(soup):
 # PARSE CATEGORY
 # =========================
 
+
 def parse_category(cat_url):
 
     all_items = []
@@ -305,10 +306,10 @@ def parse_category(cat_url):
             status = ""
             url_product = ""
 
+            # URL + TITLE
             title_el = card.select_one(".caption > a")
 
             if title_el:
-
                 title = clean(title_el.get_text())
 
                 href = title_el.get("href", "").strip()
@@ -318,31 +319,32 @@ def parse_category(cat_url):
 
                 url_product = href
 
+            # SKU
             sku_el = card.select_one(".kod_sku b")
 
             if sku_el:
                 sku = clean(sku_el.get_text())
 
-        price_new = card.select_one(".price-new")
+            # PRICE
+            price_new = card.select_one(".price-new")
 
-        if price_new:
-            price = clean(price_new.get_text())
-        else:
-            price_el = card.select_one(".price")
+            if price_new:
+                price = clean(price_new.get_text())
+            else:
+                price_el = card.select_one(".price")
 
-            if price_el:
-                price = clean(price_el.get_text())
+                if price_el:
+                    price = clean(price_el.get_text())
 
-                # Если сайт вывел старую и новую цену вместе,
-                # оставляем только последнюю (актуальную)
-                prices = re.findall(
-                    r"\d+(?:[.,]\d+)?",
-                    price
-                )
+                    prices = re.findall(
+                        r"\d+(?:[.,]\d+)?",
+                        price
+                    )
 
-                if len(prices) > 1:
-                    price = prices[-1]
+                    if len(prices) > 1:
+                        price = prices[-1]
 
+            # STATUS
             status_el = card.select_one(".add_to_cart span")
 
             if status_el:
@@ -357,6 +359,7 @@ def parse_category(cat_url):
             ])
 
     return all_items
+
 
 
 # =========================
