@@ -165,24 +165,48 @@ def parse_product(product):
         ):
             result["availability"] = "В наличии"
 
-        # Цена
-        price_match = re.search(
-            r"(\d[\d\s\u00a0]*(?:[.,]\d{1,2})?)\s*(?:₴|грн)",
-            product_text,
-            re.IGNORECASE
+        # ЦЕНА
+        price_el = soup.select_one(
+            ".ds-product-main-price .ds-price-new"
         )
 
-        if price_match:
-            price = price_match.group(1)
-            price = re.sub(r"[\s\u00a0]", "", price)
-            price = price.replace(",", ".")
+        if price_el:
+            price_text = clean(price_el.get_text())
+            price_match = re.search(
+                r"(\d[\d\s\u00a0]*(?:[.,]\d{1,2})?)",
+                price_text
+            )
 
-            result["price"] = price
+            if price_match:
+                result["price"] = re.sub(
+                    r"[\s\u00a0]",
+                    "",
+                    price_match.group(1)
+                ).replace(",", ".")
 
         if not result["price"]:
             print(f"⚠️ {code}: цена не найдена")
 
-        if result["availability"] == "Не удалось проверить":
+        # НАЛИЧИЕ
+        sold_el = soup.select_one(
+            ".ds-product-stickers .ds-module-sticker_sold"
+        )
+
+        stock_el = soup.select_one(
+            ".stock-layer-over-image.ds-product-main-stock"
+        )
+
+        cart_button = soup.select_one("#button-cart")
+        notify_button = soup.select_one(".ds-stock-notifier-btn")
+
+        if sold_el or notify_button:
+            result["availability"] = "Нет в наличии"
+        elif stock_el and cart_button:
+            result["availability"] = "В наличии"
+        else:
+            result["availability"] = "Неизвестно"
+
+        if result["availability"] == "Неизвестно":
             print(f"⚠️ {code}: наличие не определено")
 
     except Exception as e:
