@@ -41,7 +41,8 @@ jobs:
           DELLTA_EMAIL: ${{ secrets.DELLTA_EMAIL }}
           DELLTA_PASSWORD: ${{ secrets.DELLTA_PASSWORD }}
           MELAD_EMAIL: ${{ secrets.MELAD_EMAIL }}
-          MELAD_PASSWORD: ${{ secrets.MELAD_PASSWORD }}          
+          MELAD_PASSWORD: ${{ secrets.MELAD_PASSWORD }}    
+          MATRIX_FEED_URL: ${{ secrets.MATRIX_FEED_URL }}
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
         run: |
