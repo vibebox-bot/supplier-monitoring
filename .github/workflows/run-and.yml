@@ -46,44 +46,55 @@ jobs:
           MATRIX_PASSWORD: ${{ secrets.MATRIX_PASSWORD }}
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+ 
         run: |
-          FAILED=""
 
-          if [ "$SUPPLIER" = "ALL" ]; then
-            SUPPLIERS=$(find parsers -mindepth 2 -maxdepth 2 -type f -name run.py \
+        FAILED=""
+
+        if [ "$SUPPLIER" = "ALL" ]; then
+          mapfile -t SUPPLIERS < <(
+            find parsers -mindepth 2 -maxdepth 2 -type f -name run.py \
               | sort \
-              | sed 's|/run.py||; s|^parsers/||')
+              | sed 's|/run.py||; s|^parsers/||'
+          )
+        else
+          IFS=',' read -ra SUPPLIERS <<< "$SUPPLIER"
+        fi
+
+        if [ ${#SUPPLIERS[@]} -eq 0 ]; then
+          echo "Не выбран ни один поставщик."
+          exit 1
+        fi
+
+        for NAME in "${SUPPLIERS[@]}"; do
+          NAME=$(echo "$NAME" | xargs)
+
+          [ -z "$NAME" ] && continue
+
+          if [ ! -f "parsers/$NAME/run.py" ]; then
+            echo "Парсер не найден: $NAME"
+            FAILED="$FAILED $NAME"
+            continue
+          fi
+
+          echo "=================================="
+          echo "Запуск парсера: $NAME"
+          echo "=================================="
+
+          if python -u "parsers/$NAME/run.py" github; then
+            echo "Успешно: $NAME"
           else
-            if [ ! -f "parsers/$SUPPLIER/run.py" ]; then
-              echo "Парсер не найден: $SUPPLIER"
-              exit 1
-            fi
-            SUPPLIERS="$SUPPLIER"
+            echo "Ошибка парсера: $NAME"
+            FAILED="$FAILED $NAME"
           fi
+        done
 
-          if [ -z "$SUPPLIERS" ]; then
-            echo "Не найдено ни одного парсера."
-            exit 1
-          fi
+        if [ -n "$FAILED" ]; then
+          echo "Не удалось выполнить:$FAILED"
+          exit 1
+        fi
 
-          for NAME in $SUPPLIERS; do
-            echo "=================================="
-            echo "Запуск парсера: $NAME"
-            echo "=================================="
-            if python -u "parsers/$NAME/run.py" github; then
-              echo "Успешно: $NAME"
-            else
-              echo "Ошибка парсера: $NAME"
-              FAILED="$FAILED $NAME"
-            fi
-          done
-
-          if [ -n "$FAILED" ]; then
-            echo "Не удалось выполнить:$FAILED"
-            exit 1
-          fi
-
-          echo "Все парсеры завершили работу."
+        echo "Все выбранные парсеры завершили работу."
 
       - name: Save Excel results
         if: always()
