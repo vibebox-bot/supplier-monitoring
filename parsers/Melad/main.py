@@ -234,6 +234,11 @@ def get_categories():
 
     categories = list(dict.fromkeys(categories))
 
+    categories = [
+        url for url in categories
+        if url.startswith("http://") or url.startswith("https://")
+    ]
+
     if not categories:
         raise RuntimeError("Список категорий Melad пуст")
 
