@@ -4,23 +4,28 @@ import re
 import time
 import uuid
 import base64
+import threading
 import requests
-import xml.etree.ElementTree as ET
 
 from datetime import datetime
-from urllib.parse import quote
+from urllib.parse import urljoin
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from bs4 import BeautifulSoup
 from openpyxl import Workbook
 
 
 SUPPLIER = "Matrix"
 BASE = "https://matrix7km.com"
+BASE_UA = BASE + "/ua"
 
-FEED_URL = os.getenv("MATRIX_FEED_URL", "")
+EMAIL = os.getenv("MATRIX_EMAIL", "")
+PASSWORD = os.getenv("MATRIX_PASSWORD", "")
+
 GOOGLE_SCRIPT_URL = os.getenv("GOOGLE_SCRIPT_URL", "")
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "")
 
-G_NS = "http://base.google.com/ns/1.0"
+CATEGORY_LIMIT = None
+MAX_WORKERS = 5
 
 HEADERS = {
     "User-Agent": (
@@ -29,193 +34,363 @@ HEADERS = {
     )
 }
 
+thread_local = threading.local()
+main_session = requests.Session()
+main_session.headers.update(HEADERS)
+
 
 def clean(value):
     return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
-def get_xml_products():
-    print("📥 Загружаем XML Matrix...")
+def get_session():
+    if not hasattr(thread_local, "session"):
+        session = requests.Session()
+        session.headers.update(HEADERS)
 
-    response = requests.get(
-        FEED_URL,
-        headers=HEADERS,
-        timeout=120
+        for cookie in main_session.cookies:
+            session.cookies.set_cookie(cookie)
+
+        thread_local.session = session
+
+    return thread_local.session
+
+
+# =========================
+# LOGIN
+# =========================
+
+def login():
+
+    if not EMAIL or not PASSWORD:
+        raise Exception("Не заданы MATRIX_EMAIL или MATRIX_PASSWORD")
+
+    print("🔐 Авторизация Matrix...")
+
+    main_session.get(
+        BASE_UA + "/index.php?route=account/login",
+        timeout=30
     )
+
+    response = main_session.post(
+        BASE_UA + "/index.php?route=account/login",
+        data={
+            "email": EMAIL,
+            "password": PASSWORD
+        },
+        headers={
+            "Referer": BASE_UA + "/index.php?route=account/login"
+        },
+        timeout=30,
+        allow_redirects=True
+    )
+
+    print("LOGIN:", response.status_code)
+
+    check = main_session.get(
+        BASE_UA + "/index.php?route=account/account",
+        timeout=30
+    )
+
+    if "Вихід" not in check.text and "Особистий кабінет" not in check.text:
+        raise Exception("Не удалось авторизоваться на Matrix")
+
+    print("✅ LOGIN OK")
+
+
+# =========================
+# USD
+# =========================
+
+def switch_currency():
+
+    print("💲 Переключаем валюту на USD...")
+
+    response = main_session.post(
+        BASE_UA + "/index.php?route=common/currency/currency",
+        data={
+            "code": "USD",
+            "redirect": BASE_UA
+        },
+        headers={
+            "Referer": BASE_UA
+        },
+        timeout=30,
+        allow_redirects=True
+    )
+
     response.raise_for_status()
 
-    root = ET.fromstring(response.content)
+    soup = BeautifulSoup(response.text, "html.parser")
 
-    products = []
+    active = soup.select_one(
+        "#additional-currency button.currency-select.active"
+    )
+
+    if active and active.get("name") == "USD":
+        print("✅ Валюта USD активна")
+    else:
+        print("⚠️ Не удалось подтвердить валюту на главной странице")
+
+
+# =========================
+# HTTP
+# =========================
+
+def get_soup(url, session=None):
+
+    if session is None:
+        session = main_session
+
+    for attempt in range(3):
+        try:
+            response = session.get(url, timeout=30)
+
+            if response.status_code == 200:
+                return BeautifulSoup(response.text, "html.parser")
+
+            if response.status_code == 404:
+                return None
+
+            print(f"⚠️ HTTP {response.status_code}: {url}")
+
+        except Exception as e:
+            print(f"⚠️ Ошибка загрузки: {e}")
+
+        time.sleep(1)
+
+    return None
+
+
+# =========================
+# CATEGORIES
+# =========================
+
+def get_categories():
+
+    print("📂 Загружаем каталог...")
+
+    soup = get_soup(BASE_UA)
+
+    if not soup:
+        raise Exception("Не удалось открыть каталог Matrix")
+
+    menu = soup.select_one("nav.ds-menu-catalog-inner")
+
+    if not menu:
+        raise Exception("Меню каталога не найдено")
+
+    top_ul = menu.find("ul")
+
+    if not top_ul:
+        raise Exception("Список категорий не найден")
+
+    categories = []
     seen = set()
 
-    for entry in root.findall(".//{http://www.w3.org/2005/Atom}entry"):
+    for li in top_ul.find_all("li", recursive=False):
 
-        code_el = entry.find(f"{{{G_NS}}}code")
-        title_el = entry.find(f"{{{G_NS}}}title")
+        link = li.find(
+            "a",
+            class_="ds-menu-maincategories-item-title"
+        )
 
-        code = clean(code_el.text if code_el is not None else "")
-        title = clean(title_el.text if title_el is not None else "")
-
-        if not code:
+        if not link:
             continue
 
-        url = BASE + "/" + quote(code.lower(), safe="-_")
+        href = link.get("href", "").strip()
 
-        if url.lower() in seen:
+        if not href:
             continue
 
-        seen.add(url.lower())
+        url = urljoin(BASE_UA + "/", href)
 
-        products.append({
-            "sku": code,
-            "title": title,
+        if url in seen:
+            continue
+
+        seen.add(url)
+
+        categories.append({
+            "name": clean(link.get_text()),
             "url": url
         })
 
-    print(f"📦 Товаров в XML: {len(products)}")
+    if CATEGORY_LIMIT:
+        categories = categories[:CATEGORY_LIMIT]
 
-    return products
+    print(f"📂 Найдено категорий: {len(categories)}")
+
+    return categories
 
 
-def parse_product(product):
-    code = product["sku"]
-    url = product["url"]
+# =========================
+# CATEGORY PAGES
+# =========================
+
+def get_category_links(category):
+
+    result = []
+    seen = set()
+    page = 1
+
+    while True:
+
+        separator = "&" if "?" in category["url"] else "?"
+        url = (
+            category["url"]
+            if page == 1
+            else f"{category['url']}{separator}page={page}"
+        )
+
+        soup = get_soup(url)
+
+        if not soup:
+            break
+
+        products = soup.select(
+            ".content-block .ds-module-title"
+        )
+
+        if not products:
+            break
+
+        added = 0
+
+        for link in products:
+
+            href = link.get("href", "").strip()
+
+            if not href:
+                continue
+
+            product_url = urljoin(url, href)
+
+            if product_url in seen:
+                continue
+
+            seen.add(product_url)
+            result.append(product_url)
+            added += 1
+
+        print(
+            f"   📄 {category['name']}: "
+            f"страница {page}, найдено {added}"
+        )
+
+        if added == 0:
+            break
+
+        page += 1
+        time.sleep(0.1)
+
+    return result
+
+
+# =========================
+# PRODUCT
+# =========================
+
+def parse_product(url):
 
     result = {
-        "sku": code,
-        "title": product["title"],
+        "sku": "",
+        "title": "",
         "price": "",
         "currency": "USD",
-        "availability": "Не удалось проверить",
+        "availability": "Неизвестно",
         "url": url
     }
 
     try:
-        response = requests.get(
-            url,
-            headers=HEADERS,
-            timeout=30
-        )
 
-        if response.status_code != 200:
-            print(f"⚠️ {code}: HTTP {response.status_code}")
+        session = get_session()
+        soup = get_soup(url, session)
+
+        if not soup:
+            print(f"⚠️ Страница недоступна: {url}")
             return result
 
-        from bs4 import BeautifulSoup
-
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        # Проверяем код товара на странице
-        page_text = clean(soup.get_text(" ", strip=True))
-
-        code_match = re.search(
-            r"Код товара:\s*([A-Za-z0-9_-]+)",
-            page_text,
-            re.IGNORECASE
-        )
-
-        if code_match:
-            page_code = code_match.group(1).strip()
-
-            if page_code.lower() != code.lower():
-                print(f"⚠️ {code}: код страницы не совпадает")
-                return result
-
         # Название
-        h1 = soup.find("h1")
+        h1 = soup.select_one("h1")
 
         if h1:
             result["title"] = clean(h1.get_text())
 
-        # Берём текст основного блока после названия
-        start = page_text.find(result["title"])
+        # Артикул
+        for span in soup.select("span"):
 
-        if start >= 0:
-            product_text = page_text[start + len(result["title"]):]
-        else:
-            product_text = page_text
+            txt = clean(span.get_text())
 
-        # Отсекаем похожие товары
-        for marker in [
-            "Похожие товары",
-            "Похожие",
-            "Схожі товари",
-            "Схожі"
-        ]:
-            pos = product_text.find(marker)
+            if "Код товару" in txt:
 
-            if pos >= 0:
-                product_text = product_text[:pos]
+                code = span.select_one(".light-text")
 
-        # Наличие
-        text_lower = product_text.lower()
+                if code:
+                    result["sku"] = clean(code.get_text())
 
-        if (
-            "нет в наличии" in text_lower
-            or "немає в наявності" in text_lower
-            or "out of stock" in text_lower
-        ):
-            result["availability"] = "Нет в наличии"
+                break
 
-        elif (
-            "в наличии" in text_lower
-            or "є в наявності" in text_lower
-            or "in stock" in text_lower
-        ):
-            result["availability"] = "В наличии"
-
-        # ЦЕНА
+        # Цена в USD
         price_el = soup.select_one(
             ".ds-product-main-price .ds-price-new"
         )
 
         if price_el:
+
             price_text = clean(price_el.get_text())
-            price_match = re.search(
+
+            match = re.search(
                 r"(\d[\d\s\u00a0]*(?:[.,]\d{1,2})?)",
                 price_text
             )
 
-            if price_match:
+            if match:
                 result["price"] = re.sub(
                     r"[\s\u00a0]",
                     "",
-                    price_match.group(1)
+                    match.group(1)
                 ).replace(",", ".")
 
         if not result["price"]:
-            print(f"⚠️ {code}: цена не найдена")
+            print(f"⚠️ {result['sku']}: цена не найдена")
 
-        # НАЛИЧИЕ
-        sold_el = soup.select_one(
+        # Наличие
+        sold = soup.select_one(
             ".ds-product-stickers .ds-module-sticker_sold"
         )
 
-        stock_el = soup.select_one(
+        notify = soup.select_one(
+            ".ds-stock-notifier-btn"
+        )
+
+        stock = soup.select_one(
             ".stock-layer-over-image.ds-product-main-stock"
         )
 
-        cart_button = soup.select_one("#button-cart")
-        notify_button = soup.select_one(".ds-stock-notifier-btn")
+        cart = soup.select_one("#button-cart")
 
-        if sold_el or notify_button:
+        if sold or notify:
             result["availability"] = "Нет в наличии"
-        elif stock_el and cart_button:
+
+        elif stock and cart:
             result["availability"] = "В наличии"
+
         else:
             result["availability"] = "Неизвестно"
-
-        if result["availability"] == "Неизвестно":
-            print(f"⚠️ {code}: наличие не определено")
+            print(f"⚠️ {result['sku']}: наличие не определено")
 
     except Exception as e:
-        print(f"❌ {code}: {e}")
+        print(f"❌ Ошибка товара {url}: {e}")
 
     return result
 
 
+# =========================
+# GOOGLE SCRIPT
+# =========================
+
 def send_google_request(data):
+
     data["api_key"] = GOOGLE_API_KEY
 
     response = requests.post(
@@ -238,6 +413,7 @@ def send_google_request(data):
 
 
 def upload_to_google(products):
+
     upload_id = str(uuid.uuid4())
 
     print("☁️ Начинаем передачу в Google Таблицу...")
@@ -251,6 +427,7 @@ def upload_to_google(products):
     batch_size = 200
 
     for start in range(0, len(products), batch_size):
+
         batch = products[start:start + batch_size]
 
         send_google_request({
@@ -275,15 +452,17 @@ def upload_to_google(products):
     print("✅ Данные переданы в Google Таблицу")
 
 
+# =========================
+# EXCEL
+# =========================
+
 def save_excel(products):
+
     os.makedirs("output", exist_ok=True)
 
     now = datetime.now()
 
-    filename = (
-        f"Matrix_{now.strftime('%Y-%m-%d_%H-%M-%S')}.xlsx"
-    )
-
+    filename = f"Matrix_{now.strftime('%Y-%m-%d_%H-%M-%S')}.xlsx"
     filepath = os.path.join("output", filename)
 
     wb = Workbook()
@@ -295,6 +474,7 @@ def save_excel(products):
     info.append(["Дата", now.strftime("%d.%m.%Y")])
     info.append(["Время", now.strftime("%H:%M:%S")])
     info.append(["Количество товаров", len(products)])
+    info.append(["Валюта", "USD"])
 
     ws = wb.create_sheet("Товары")
 
@@ -321,8 +501,10 @@ def save_excel(products):
 
     print(f"📁 Excel сохранён: {filepath}")
 
-    with open(filepath, "rb") as f:
-        file_base64 = base64.b64encode(f.read()).decode("utf-8")
+    with open(filepath, "rb") as file:
+        file_base64 = base64.b64encode(
+            file.read()
+        ).decode("utf-8")
 
     send_google_request({
         "action": "upload_excel",
@@ -335,61 +517,97 @@ def save_excel(products):
     print("✅ Excel передан в Google Drive")
 
 
-def run_parser():
-    print("🔥 MATRIX: запуск парсера")
+# =========================
+# MAIN
+# =========================
 
-    if not FEED_URL:
-        raise Exception("Не задан MATRIX_FEED_URL")
+def run_parser():
+
+    print("🔥 MATRIX: запуск парсера")
 
     if not GOOGLE_SCRIPT_URL or not GOOGLE_API_KEY:
         raise Exception("Не заданы Google API настройки")
 
-    raw_products = get_xml_products()
+    login()
+    switch_currency()
 
-    if not raw_products:
-        raise Exception("XML не содержит товаров")
+    categories = get_categories()
 
-    results = []
+    if not categories:
+        raise Exception("Категории Matrix не найдены")
+
+    all_urls = []
+    seen_urls = set()
+
+    print("🔎 Собираем ссылки из категорий...")
+
+    for index, category in enumerate(categories, 1):
+
+        print(
+            f"📂 Категория {index}/{len(categories)}: "
+            f"{category['name']}"
+        )
+
+        urls = get_category_links(category)
+
+        for url in urls:
+            if url not in seen_urls:
+                seen_urls.add(url)
+                all_urls.append(url)
+
+    print(f"📦 Всего уникальных товаров: {len(all_urls)}")
+
+    if not all_urls:
+        raise Exception("Не найдено ни одного товара")
 
     print("🔎 Проверяем карточки товаров...")
 
-    with ThreadPoolExecutor(max_workers=5) as executor:
+    results = []
+
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
 
         futures = {
-            executor.submit(parse_product, p): p
-            for p in raw_products
+            executor.submit(parse_product, url): url
+            for url in all_urls
         }
 
         for index, future in enumerate(as_completed(futures), 1):
-            try:
-                results.append(future.result())
-            except Exception as e:
-                product = futures[future]
 
-                results.append({
-                    "sku": product["sku"],
-                    "title": product["title"],
-                    "price": "",
-                    "currency": "USD",
-                    "availability": "Не удалось проверить",
-                    "url": product["url"]
-                })
+            try:
+                product = future.result()
+                results.append(product)
+
+            except Exception as e:
+                url = futures[future]
+                print(f"❌ Ошибка обработки {url}: {e}")
 
             if index % 100 == 0:
-                print(f"📊 Проверено: {index}/{len(raw_products)}")
+                print(
+                    f"📊 Проверено: {index}/{len(all_urls)}"
+                )
 
-    # Сортируем по исходному порядку XML
+    # Убираем страницы без названия
+    results = [
+        p for p in results
+        if p["title"]
+    ]
+
+    # Сортируем по исходному порядку ссылок
     order = {
-        p["sku"]: i
-        for i, p in enumerate(raw_products)
+        url: index
+        for index, url in enumerate(all_urls)
     }
 
-    results.sort(key=lambda p: order.get(p["sku"], 999999))
+    results.sort(
+        key=lambda p: order.get(p["url"], 999999)
+    )
 
     print(f"✅ Проверка завершена: {len(results)} товаров")
 
-    upload_to_google(results)
+    if not results:
+        raise Exception("Не удалось получить карточки товаров")
 
+    upload_to_google(results)
     save_excel(results)
 
     print("🎉 MATRIX: работа завершена")
