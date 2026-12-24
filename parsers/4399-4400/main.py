@@ -3,11 +3,12 @@ import os
 import json
 import re
 import time
+import uuid
+import base64
 import requests
 from datetime import datetime
 from bs4 import BeautifulSoup
 from openpyxl import Workbook
-
 import sys
 
 USER = sys.argv[1] if len(sys.argv) > 1 else "-"
@@ -15,6 +16,8 @@ USER = sys.argv[1] if len(sys.argv) > 1 else "-"
 print("🔥 Харьковская 4399-4400")
 
 BASE = "https://jumpex.com.ua"
+SUPPLIER = "4399-4400"
+SUPPLIER_NAME = "Харьковская 4399-4400"
 
 EMAIL = os.getenv("JUMPEX_EMAIL", "")
 PASSWORD = os.getenv("JUMPEX_PASSWORD", "")
@@ -326,10 +329,186 @@ def parse_product(url):
 
 
 # =========================
+# GOOGLE SHEETS
+# =========================
+
+def send_to_google(ws):
+
+    google_url = os.getenv("GOOGLE_SCRIPT_URL")
+    google_key = os.getenv("GOOGLE_API_KEY")
+
+    if not google_url or not google_key:
+        raise Exception("Не заданы настройки Google Sheets")
+
+    now = datetime.now()
+
+    # =========================
+    # ИНФОРМАЦИЯ В EXCEL
+    # =========================
+
+    wb = ws.parent
+
+    if "Информация о парсинге" in wb.sheetnames:
+        info_ws = wb["Информация о парсинге"]
+        info_ws.delete_rows(1, info_ws.max_row)
+    else:
+        info_ws = wb.create_sheet("Информация о парсинге")
+
+    info_ws.append(["Параметр", "Значение"])
+    info_ws.append(["Поставщик", SUPPLIER_NAME])
+    info_ws.append(["Дата парсинга", now.strftime("%d.%m.%Y")])
+    info_ws.append(["Время парсинга", now.strftime("%H:%M:%S")])
+
+    info_ws.column_dimensions["A"].width = 25
+    info_ws.column_dimensions["B"].width = 30
+
+    wb.save(FILE_PATH)
+
+    # =========================
+    # СОБИРАЕМ ТОВАРЫ
+    # =========================
+
+    products = []
+
+    for row in ws.iter_rows(min_row=2, values_only=True):
+
+        sku, title, price, status, url = row
+
+        if not title:
+            continue
+
+        product_sku = str(sku or url or title).strip()
+
+        if not product_sku:
+            continue
+
+        products.append({
+            "sku": product_sku,
+            "title": str(title or ""),
+            "price": str(price or ""),
+            "currency": "",
+            "availability": str(status or "Неизвестно"),
+            "url": str(url or "")
+        })
+
+    if not products:
+        raise Exception("Нет товаров для отправки в Google Таблицу")
+
+    print(f"📤 Подготовлено товаров: {len(products)}")
+
+    # =========================
+    # ОТПРАВКА ЗАПРОСОВ
+    # =========================
+
+    upload_id = str(uuid.uuid4())
+
+    def send_request(payload):
+
+        payload["api_key"] = google_key
+
+        response = requests.post(
+            google_url,
+            json=payload,
+            timeout=120
+        )
+
+        response.raise_for_status()
+
+        result = response.json()
+
+        if not result.get("success"):
+            raise Exception(f"Ошибка Google Sheets: {result}")
+
+        return result
+
+    # =========================
+    # НАЧАЛО ЗАГРУЗКИ
+    # =========================
+
+    print("🚀 Начинаем загрузку в Google Таблицу...")
+
+    result = send_request({
+        "action": "start_upload",
+        "supplier": SUPPLIER,
+        "upload_id": upload_id
+    })
+
+    print("✅ Временная загрузка создана")
+
+    # =========================
+    # ОТПРАВКА ПАРТИЯМИ ПО 200
+    # =========================
+
+    batch_size = 200
+    total = len(products)
+
+    for start in range(0, total, batch_size):
+
+        batch = products[start:start + batch_size]
+
+        result = send_request({
+            "action": "upload_batch",
+            "supplier": SUPPLIER,
+            "upload_id": upload_id,
+            "products": batch
+        })
+
+        sent = min(start + len(batch), total)
+
+        print(
+            f"📦 Отправлено: {sent}/{total} "
+            f"({len(batch)} товаров в партии)"
+        )
+
+    # =========================
+    # ЗАВЕРШЕНИЕ И СРАВНЕНИЕ
+    # =========================
+
+    print("🔄 Завершаем загрузку и сравнение...")
+
+    result = send_request({
+        "action": "finish_upload",
+        "supplier": SUPPLIER,
+        "upload_id": upload_id,
+        "expected_count": total
+    })
+
+    print(f"✅ Товары обновлены: {result}")
+
+    # =========================
+    # EXCEL НА GOOGLE ДИСК
+    # =========================
+
+    filename = f"{SUPPLIER}_{now.strftime('%d-%m-%Y_%H-%M-%S')}.xlsx"
+
+    with open(FILE_PATH, "rb") as file:
+        excel_base64 = base64.b64encode(
+            file.read()
+        ).decode("utf-8")
+
+    upload_payload = {
+        "action": "upload_excel",
+        "supplier": SUPPLIER,
+        "filename": filename,
+        "products_count": total,
+        "file_base64": excel_base64
+    }
+
+    print("📤 Отправляем Excel на Google Диск...")
+
+    upload_result = send_request(upload_payload)
+
+    print(f"✅ Excel сохранён: {filename}")
+    print(f"📥 Ссылка: {upload_result.get('download_url')}")
+
+
+# =========================
 # MAIN
 # =========================
 
 def run_parser():
+
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     if is_locked():
         print("⚠️ Парсер уже запущен")
@@ -344,9 +523,6 @@ def run_parser():
         if not login():
 
             print("❌ Не удалось авторизоваться")
-
-            save_status(False, 0, USER, FILE_PATH)
-
             raise Exception("Не удалось авторизоваться")
 
         wb = Workbook()
@@ -389,10 +565,13 @@ def run_parser():
 
             for sku, title, price, status, url in items:
 
-                if url in seen:
+                # Уникальность по ссылке товара
+                key = url
+
+                if not key or key in seen:
                     continue
 
-                seen.add(url)
+                seen.add(key)
 
                 if not title:
                     continue
@@ -407,13 +586,20 @@ def run_parser():
 
             time.sleep(0.2)
 
+        if ws.max_row <= 1:
+            raise Exception("Парсер не собрал ни одного товара")
+
         os.makedirs(OUTPUT_DIR, exist_ok=True)
 
         tmp = FILE_PATH + ".tmp"
 
         wb.save(tmp)
-
         os.replace(tmp, FILE_PATH)
+
+        print(f"📊 Excel сохранён. Товаров: {ws.max_row - 1}")
+
+        # Отправляем товары в Google Таблицу и Excel на Диск
+        send_to_google(ws)
 
         save_status(False, 100, USER, FILE_PATH)
 
