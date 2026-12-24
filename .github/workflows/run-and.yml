@@ -46,6 +46,8 @@ jobs:
           MATRIX_PASSWORD: ${{ secrets.MATRIX_PASSWORD }}
           JUMPEX_EMAIL: ${{ secrets.JUMPEX_EMAIL }}
           JUMPEX_PASSWORD: ${{ secrets.JUMPEX_PASSWORD }}
+          JMAX_EMAIL: ${{ secrets.JMAX_EMAIL }}
+          JMAX_PASSWORD: ${{ secrets.JMAX_PASSWORD }}
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
 
