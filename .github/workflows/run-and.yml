@@ -44,6 +44,8 @@ jobs:
           MELAD_PASSWORD: ${{ secrets.MELAD_PASSWORD }}
           MATRIX_EMAIL: ${{ secrets.MATRIX_EMAIL }}
           MATRIX_PASSWORD: ${{ secrets.MATRIX_PASSWORD }}
+          JUMPEX_EMAIL: ${{ secrets.JUMPEX_EMAIL }}
+          JUMPEX_PASSWORD: ${{ secrets.JUMPEX_PASSWORD }}
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
 
