@@ -739,6 +739,15 @@ def run_parser():
             context = browser.new_context(
                 viewport={"width": 1440, "height": 950},
                 locale="ru-RU",
+                timezone_id="Europe/Kyiv",
+                user_agent=(
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/131.0.0.0 Safari/537.36"
+                ),
+                extra_http_headers={
+                    "Accept-Language": "ru-RU,ru;q=0.9,uk;q=0.8,en-US;q=0.7,en;q=0.6"
+                }
             )
 
             page = context.new_page()
