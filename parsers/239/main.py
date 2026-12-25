@@ -663,51 +663,6 @@ def run_parser():
         print("📊 UNIQUE PRODUCTS:", len(products))
 
         # ---------------------------------------------
-        # EXCEL
-        # ---------------------------------------------
-
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "239"
-
-        ws.append([
-            "Артикул",
-            "Название",
-            "Цена",
-            "Валюта",
-            "Наличие",
-            "Ссылка"
-        ])
-
-        for product in products:
-
-            ws.append([
-                product["sku"],
-                product["title"],
-                product["price"],
-                product["currency"],
-                product["availability"],
-                product["url"]
-            ])
-
-        ws.freeze_panes = "A2"
-        ws.auto_filter.ref = ws.dimensions
-
-        ws.column_dimensions["A"].width = 20
-        ws.column_dimensions["B"].width = 55
-        ws.column_dimensions["C"].width = 15
-        ws.column_dimensions["D"].width = 12
-        ws.column_dimensions["E"].width = 22
-        ws.column_dimensions["F"].width = 70
-
-        tmp_file = FILE_PATH + ".tmp"
-
-        wb.save(tmp_file)
-        os.replace(tmp_file, FILE_PATH)
-
-        print("💾 EXCEL SAVED:", FILE_PATH)
-
-        # ---------------------------------------------
         # GOOGLE SHEETS
         # ---------------------------------------------
 
@@ -716,8 +671,7 @@ def run_parser():
         # ---------------------------------------------
         # GOOGLE DRIVE EXCEL
         # ---------------------------------------------
-
-        upload_excel_to_google(len(products))
+        upload_excel_to_google(products)
 
         save_status(
             False,
