@@ -359,7 +359,51 @@ def send_to_google(products):
 # EXCEL UPLOAD TO GOOGLE DRIVE
 # =====================================================
 
+
 def upload_excel_to_google(products_count):
+
+    now = datetime.now()
+
+    date_text = now.strftime("%d.%m.%Y")
+    time_text = now.strftime("%H:%M:%S")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "239"
+
+    ws.append([
+        "Артикул",
+        "Название",
+        "Цена",
+        "Валюта",
+        "Наличие",
+        "Ссылка"
+    ])
+
+    # Данные товаров берём из уже сохранённого Excel
+    from openpyxl import load_workbook
+
+    source_wb = load_workbook(FILE_PATH, read_only=True)
+    source_ws = source_wb.active
+
+    for row in source_ws.iter_rows(min_row=2, values_only=True):
+        ws.append(row)
+
+    source_wb.close()
+
+    info_ws = wb.create_sheet("Информация о парсинге")
+
+    info_ws.append(["Параметр", "Значение"])
+    info_ws.append(["Поставщик", "Харьковская 239"])
+    info_ws.append(["Дата парсинга", date_text])
+    info_ws.append(["Время парсинга", time_text])
+
+    info_ws.column_dimensions["A"].width = 25
+    info_ws.column_dimensions["B"].width = 30
+
+    wb.save(FILE_PATH)
+
+    filename = f"239_{now.strftime('%d-%m-%Y_%H-%M-%S')}.xlsx"
 
     with open(FILE_PATH, "rb") as f:
         file_base64 = base64.b64encode(f.read()).decode("utf-8")
@@ -367,12 +411,13 @@ def upload_excel_to_google(products_count):
     google_request({
         "action": "upload_excel",
         "supplier": SUPPLIER,
-        "filename": "239_LIVE.xlsx",
+        "filename": filename,
         "products_count": products_count,
         "file_base64": file_base64
     })
 
-    print("📁 EXCEL UPLOADED TO GOOGLE DRIVE")
+    print(f"✅ Excel сохранён: {filename}")
+
 
 
 # =====================================================
