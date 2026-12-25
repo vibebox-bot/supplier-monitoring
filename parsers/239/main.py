@@ -208,6 +208,30 @@ def get_soup(url):
     raise RuntimeError(f"Не удалось загрузить страницу: {url}")
 
 
+
+
+def save_category_html():
+
+    login()
+
+    url = BASE + "/tv_shop"
+    response = session.get(url, timeout=30)
+    response.raise_for_status()
+
+    with open("tv_shop_requests.html", "w", encoding="utf-8") as f:
+        f.write(response.text)
+
+    print("HTML SAVED")
+
+
+
+
+
+
+
+
+
+
 def clean(value):
 
     return re.sub(r"\s+", " ", value).strip() if value else ""
@@ -553,6 +577,7 @@ def get_last_page(soup):
 # =====================================================
 
 
+
 def parse_category(cat_url):
     items = []
     first = get_soup(cat_url)
@@ -561,7 +586,6 @@ def parse_category(cat_url):
     seen_urls = set()
 
     for page in range(1, last_page + 1):
-
         if page == 1:
             soup = first
         else:
@@ -579,32 +603,18 @@ def parse_category(cat_url):
         cards = soup.select("div.product-thumb")
 
         for card in cards:
-            a = card.select_one(
-                ".product-name a[href*='product_id='], "
-                ".image-carousel-category a[href*='product_id='], "
-                "a[href*='product_id=']"
-            )
+            a = card.select_one(".product-name a")
 
             if not a:
                 continue
 
             href = a.get("href", "").strip()
-            
             url = urljoin(BASE, href)
 
             if not href or url in seen_urls:
                 continue
 
-            name_el = card.select_one(".product-name a")
-
-            title = clean(name_el.get_text()) if name_el else ""
-
-            if not title:
-                image = card.select_one(".image img")
-                title = clean(
-                    image.get("alt", "") or image.get("title", "")
-                ) if image else ""
-
+            title = clean(a.get_text())
 
             if not title:
                 continue
@@ -682,6 +692,7 @@ def parse_category(cat_url):
     )
 
     return items
+
 
 # =====================================================
 # MAIN
@@ -792,5 +803,8 @@ def run_parser():
         set_lock(False)
 
 
+
+
+
 if __name__ == "__main__":
-    run_parser()
+    save_category_html()
