@@ -116,43 +116,75 @@ def unique_product_url(url):
 # ПОЛУЧЕНИЕ КАТЕГОРИЙ
 # ==========================================================
 
-def get_categories():
-    print("\n📂 Загружаем каталог сайта...")
 
-    soup = get_page(BASE_URL)
+def get_categories():
+    print("\n📂 Загружаем карту сайта...")
+
+    sitemap_url = (
+        BASE_URL
+        + "index.php?route=information/sitemap"
+    )
+
+    soup = get_page(sitemap_url)
 
     if not soup:
-        raise RuntimeError("Не удалось загрузить главную страницу сайта.")
-
-    panel = soup.select_one("#fm-mega-panel")
-
-    if not panel:
         raise RuntimeError(
-            "Не найден блок каталога #fm-mega-panel. "
-            "Структура сайта могла измениться."
+            "Не удалось загрузить карту сайта."
+        )
+
+    heading = soup.find(
+        "h1",
+        string=lambda value: value and "Карта сайта" in value
+    )
+
+    if not heading:
+        raise RuntimeError(
+            "На странице не найдена карта сайта."
+        )
+
+    sitemap_row = heading.find_next("div", class_="row")
+
+    if not sitemap_row:
+        raise RuntimeError(
+            "Не найден блок со списком карты сайта."
         )
 
     categories = {}
 
-    for link in panel.select(".fm-mega-col ul li a"):
+    for link in sitemap_row.select(
+        'a[href*="route=product/category"]'
+    ):
         href = link.get("href")
 
         if not href:
             continue
 
         url = normalize_url(href)
+        name = clean_text(link.get_text(" ", strip=True))
 
-        if "route=product/category" not in url:
+        if not name:
             continue
 
-        categories[url] = clean_text(link.get_text(" ", strip=True))
+        categories[url] = name
 
     if not categories:
-        raise RuntimeError("В каталоге не найдены ссылки на категории.")
+        raise RuntimeError(
+            "В карте сайта не найдены категории товаров."
+        )
 
-    print(f"✅ Найдено категорий: {len(categories)}")
+    print(
+        f"✅ Найдено уникальных категорий: "
+        f"{len(categories)}"
+    )
+
+    for index, (url, name) in enumerate(
+        categories.items(),
+        start=1
+    ):
+        print(f"  {index}. {name}")
 
     return list(categories.items())
+
 
 
 # ==========================================================
