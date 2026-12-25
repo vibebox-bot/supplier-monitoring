@@ -146,31 +146,73 @@ def canonical_url(url):
     ))
 
 
+
 def save_workbook(rows, path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Jmax"
+    now = datetime.now()
 
-    ws.append(["SKU", "TITLE", "PRICE", "STATUS", "URL"])
+    wb = Workbook()
+
+    # ---------------------------------------------
+    # ИНФОРМАЦИЯ О ПАРСИНГЕ
+    # ---------------------------------------------
+
+    info_ws = wb.active
+    info_ws.title = "Информация о парсинге"
+
+    info_ws.append(["Параметр", "Значение"])
+    info_ws.append(["Поставщик", "Харьковская 4421-4422 Jmax"])
+    info_ws.append(["Дата парсинга", now.strftime("%Y-%m-%d")])
+    info_ws.append(["Время парсинга", now.strftime("%H:%M:%S")])
+    info_ws.append(["Количество товаров", len(rows)])
+
+    info_ws.column_dimensions["A"].width = 25
+    info_ws.column_dimensions["B"].width = 35
+
+    # ---------------------------------------------
+    # ТОВАРЫ
+    # ---------------------------------------------
+
+    ws = wb.create_sheet("Товары")
+
+    ws.append([
+        "Артикул",
+        "Название",
+        "Цена",
+        "Валюта",
+        "Наличие",
+        "Ссылка"
+    ])
+
+    for row in rows:
+        sku, title, price, status, url = row
+
+        ws.append([
+            sku,
+            title,
+            price,
+            "",
+            status,
+            url
+        ])
+
     ws.freeze_panes = "A2"
-    ws.auto_filter.ref = f"A1:E{max(1, len(rows) + 1)}"
+    ws.auto_filter.ref = ws.dimensions
 
     for col, width in {
         "A": 18,
         "B": 65,
         "C": 18,
-        "D": 28,
-        "E": 90
+        "D": 12,
+        "E": 28,
+        "F": 90
     }.items():
         ws.column_dimensions[col].width = width
 
-    for row in rows:
-        ws.append(row)
-
     wb.save(path)
     wb.close()
+
 
 
 def reset_output_or_stop():
@@ -285,7 +327,8 @@ def send_to_google(rows):
 
 
 def upload_excel_to_google(rows):
-    filename = os.path.basename(FILE_PATH)
+    now = datetime.now()
+    filename = f"{SUPPLIER}_{now.strftime('%Y-%m-%d_%H-%M-%S')}.xlsx"
 
     with open(FILE_PATH, "rb") as f:
         file_base64 = base64.b64encode(f.read()).decode("utf-8")
@@ -298,7 +341,7 @@ def upload_excel_to_google(rows):
         "file_base64": file_base64
     })
 
-    logging.info("Excel отправлен в Google Drive.")
+    logging.info(f"Excel отправлен в Google Drive: {filename}")
 
 
 def goto_html(page, url):
