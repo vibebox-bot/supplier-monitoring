@@ -589,6 +589,10 @@ def parse_category(cat_url):
             ".product-layout"
         )
 
+        print(
+            f"   📄 PAGE {page}/{last_page}: "
+            f"найдено карточек {len(cards)}"
+        )
         
         for card in cards:
 
