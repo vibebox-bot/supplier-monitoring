@@ -7,6 +7,7 @@ import json
 import uuid
 import base64
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.parse import urljoin, urlparse, parse_qs, urlencode, urlunparse
 from decimal import Decimal, InvalidOperation
 
@@ -38,7 +39,9 @@ BATCH_SIZE = 200
 OUTPUT_DIR = os.path.abspath("output/DTOP")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-timestamp = datetime.now().strftime("%d-%m-%Y_%H-%M-%S")
+now_kyiv = datetime.now(ZoneInfo("Europe/Kyiv"))
+timestamp = now_kyiv.strftime("%d-%m-%Y_%H-%M-%S")
+
 FILE_PATH = os.path.join(
     OUTPUT_DIR,
     f"DTOP_{timestamp}.xlsx"
@@ -575,55 +578,75 @@ def parse_category(category_url):
 
 def save_excel(rows):
     wb = Workbook()
-    ws = wb.active
-    ws.title = "DTOP"
 
-    ws.append([
+    # =====================================================
+    # ИНФОРМАЦИЯ О ПАРСИНГЕ
+    # =====================================================
+
+    ws_info = wb.active
+    ws_info.title = "Информация о парсинге"
+
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
+
+    info = [
+        ["Параметр", "Значение"],
+        ["Поставщик", SUPPLIER],
+        ["Дата парсинга", now.strftime("%d.%m.%Y")],
+        ["Время парсинга", now.strftime("%H:%M:%S")],
+        ["Количество товаров", len(rows)]
+    ]
+
+    for row in info:
+        ws_info.append(row)
+
+    ws_info.column_dimensions["A"].width = 25
+    ws_info.column_dimensions["B"].width = 30
+
+    for cell in ws_info[1]:
+        cell.font = Font(bold=True)
+
+    # =====================================================
+    # ТОВАРЫ
+    # =====================================================
+
+    ws = wb.create_sheet("Товары")
+
+    headers = [
         "Артикул",
         "Название",
         "Цена",
         "Валюта",
         "Наличие",
-        "Ссылка",
-    ])
+        "Ссылка"
+    ]
 
-    for row in rows:
+    ws.append(headers)
+
+    for item in rows:
         ws.append([
-            row["sku"],
-            row["title"],
-            row["price"],
-            row["currency"],
-            row["availability"],
-            row["url"],
+            item.get("sku", ""),
+            item.get("title", ""),
+            item.get("price", ""),
+            item.get("currency", ""),
+            item.get("availability", ""),
+            item.get("url", "")
         ])
+
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(horizontal="center")
 
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
 
-    widths = {
-        "A": 20,
-        "B": 65,
-        "C": 16,
-        "D": 12,
-        "E": 24,
-        "F": 85,
-    }
+    widths = [18, 50, 15, 12, 20, 70]
 
-    for column, width in widths.items():
-        ws.column_dimensions[column].width = width
+    for index, width in enumerate(widths, start=1):
+        ws.column_dimensions[ws.cell(row=1, column=index).column_letter].width = width
 
-    for cell in ws[1]:
-        cell.font = Font(bold=True)
-        cell.alignment = Alignment(vertical="center")
-
-    for row in ws.iter_rows(min_row=2):
-        for cell in row:
-            cell.alignment = Alignment(vertical="top")
-
-    wb.save(FILE_PATH)
-
-    print(f"📊 Excel сохранён: {FILE_PATH}", flush=True)
-
+    tmp = FILE_PATH + ".tmp"
+    wb.save(tmp)
+    os.replace(tmp, FILE_PATH)
 
 # ==========================================================
 # GOOGLE APPS SCRIPT
@@ -657,6 +680,8 @@ def google_request(payload):
 
 
 def send_to_google(products):
+    save_excel(products)
+    
     if not GOOGLE_SCRIPT_URL or not GOOGLE_API_KEY:
         raise RuntimeError(
             "Не заданы GOOGLE_SCRIPT_URL или GOOGLE_API_KEY."
@@ -795,7 +820,6 @@ def run_parser():
 
         time.sleep(0.1)
 
-    save_excel(items)
 
     send_to_google(items)
 
