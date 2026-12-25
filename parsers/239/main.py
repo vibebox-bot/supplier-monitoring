@@ -583,11 +583,7 @@ def parse_category(cat_url):
 
             soup = get_soup(page_url)
 
-
-        cards = soup.select(
-            "div.product-layout, "
-            ".product-layout"
-        )
+        cards = soup.select("div.product-thumb")
 
         print(
             f"   📄 PAGE {page}/{last_page}: "
