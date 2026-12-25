@@ -6,13 +6,11 @@ import json
 import time
 import base64
 import requests
-
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.parse import urljoin, urlparse, parse_qs, urlencode, urlunparse
 from bs4 import BeautifulSoup
 from openpyxl import Workbook
-from io import BytesIO
-
 
 # =====================================================
 # НАСТРОЙКИ
@@ -99,7 +97,7 @@ def save_status(running=False, progress=0, user="", file_path=""):
         "running": running,
         "progress": progress,
         "user": user,
-        "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "time": datetime.now(ZoneInfo("Europe/Kyiv")).strftime("%Y-%m-%d %H:%M:%S"),
         "file_path": file_path
     }
 
@@ -281,6 +279,8 @@ def parse_availability(value):
 # GOOGLE APPS SCRIPT
 # =====================================================
 
+
+
 def google_request(payload):
 
     if not GOOGLE_SCRIPT_URL or not GOOGLE_API_KEY:
@@ -313,68 +313,32 @@ def google_request(payload):
     return result
 
 
+# =====================================================
+# GOOGLE SHEETS + EXCEL + GOOGLE DRIVE
+# =====================================================
+
 def send_to_google(products):
 
-    upload_id = (
-        SUPPLIER + "_" +
-        datetime.now().strftime("%Y%m%d%H%M%S")
-    )
+    import uuid
 
-    print(f"📤 GOOGLE UPLOAD: {len(products)} products")
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
 
-    google_request({
-        "action": "start_upload",
-        "supplier": SUPPLIER,
-        "upload_id": upload_id
-    })
-
-    for start in range(0, len(products), BATCH_SIZE):
-
-        batch = products[start:start + BATCH_SIZE]
-
-        google_request({
-            "action": "upload_batch",
-            "supplier": SUPPLIER,
-            "upload_id": upload_id,
-            "products": batch
-        })
-
-        print(
-            f"📦 Uploaded {min(start + len(batch), len(products))}"
-            f" / {len(products)}"
-        )
-
-    google_request({
-        "action": "finish_upload",
-        "supplier": SUPPLIER,
-        "upload_id": upload_id,
-        "expected_count": len(products)
-    })
-
-    print("✅ GOOGLE SHEETS UPLOAD COMPLETED")
-
-
-# =====================================================
-# EXCEL UPLOAD TO GOOGLE DRIVE
-# =====================================================
-
-
-
-def upload_excel_to_google(products):
-
-    now = datetime.now()
-
-    date_text = now.strftime("%Y-%m-%d")
+    date_text = now.strftime("%d.%m.%Y")
     time_text = now.strftime("%H:%M:%S")
 
-    filename = f"239_{now.strftime('%Y-%m-%d_%H-%M-%S')}.xlsx"
+    filename = f"239_{now.strftime('%d-%m-%Y_%H-%M-%S')}.xlsx"
+
+    total = len(products)
+
+    print(f"📤 GOOGLE UPLOAD: {total} products")
+
+    # =================================================
+    # СОЗДАНИЕ EXCEL
+    # =================================================
 
     wb = Workbook()
 
-    # ---------------------------------------------
-    # ИНФОРМАЦИЯ О ПАРСИНГЕ
-    # ---------------------------------------------
-
+    # Первая вкладка — информация
     info_ws = wb.active
     info_ws.title = "Информация о парсинге"
 
@@ -382,15 +346,12 @@ def upload_excel_to_google(products):
     info_ws.append(["Поставщик", "Харьковская 239"])
     info_ws.append(["Дата парсинга", date_text])
     info_ws.append(["Время парсинга", time_text])
-    info_ws.append(["Количество товаров", len(products)])
+    info_ws.append(["Количество товаров", total])
 
     info_ws.column_dimensions["A"].width = 25
     info_ws.column_dimensions["B"].width = 30
 
-    # ---------------------------------------------
-    # ТОВАРЫ
-    # ---------------------------------------------
-
+    # Вторая вкладка — товары
     ws = wb.create_sheet("Товары")
 
     ws.append([
@@ -422,9 +383,9 @@ def upload_excel_to_google(products):
     ws.column_dimensions["E"].width = 22
     ws.column_dimensions["F"].width = 70
 
-    # ---------------------------------------------
-    # СОХРАНЕНИЕ И ЗАГРУЗКА В GOOGLE DRIVE
-    # ---------------------------------------------
+    # =================================================
+    # СОХРАНЕНИЕ EXCEL
+    # =================================================
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
@@ -433,18 +394,63 @@ def upload_excel_to_google(products):
     wb.save(tmp_file)
     os.replace(tmp_file, FILE_PATH)
 
+    print("📊 Excel сохранён")
+
+    # =================================================
+    # ОТПРАВКА ТОВАРОВ В GOOGLE SHEETS
+    # =================================================
+
+    upload_id = str(uuid.uuid4())
+
+    google_request({
+        "action": "start_upload",
+        "supplier": SUPPLIER,
+        "upload_id": upload_id
+    })
+
+    for start in range(0, total, BATCH_SIZE):
+
+        batch = products[start:start + BATCH_SIZE]
+
+        google_request({
+            "action": "upload_batch",
+            "supplier": SUPPLIER,
+            "upload_id": upload_id,
+            "products": batch
+        })
+
+        print(
+            f"📦 Uploaded {min(start + len(batch), total)} / {total}"
+        )
+
+    result = google_request({
+        "action": "finish_upload",
+        "supplier": SUPPLIER,
+        "upload_id": upload_id,
+        "expected_count": total
+    })
+
+    print(f"✅ GOOGLE SHEETS UPLOAD COMPLETED: {result}")
+
+    # =================================================
+    # ЗАГРУЗКА EXCEL НА GOOGLE DRIVE
+    # =================================================
+
     with open(FILE_PATH, "rb") as f:
         file_base64 = base64.b64encode(f.read()).decode("utf-8")
 
-    google_request({
+    upload_result = google_request({
         "action": "upload_excel",
         "supplier": SUPPLIER,
         "filename": filename,
-        "products_count": len(products),
+        "products_count": total,
         "file_base64": file_base64
     })
 
-    print(f"✅ Excel сохранён и загружен: {filename}")
+    print(f"✅ Excel загружен на Google Диск: {filename}")
+
+    if isinstance(upload_result, dict):
+        print(f"📥 Ссылка: {upload_result.get('download_url')}")
 
 
 
@@ -745,11 +751,6 @@ def run_parser():
         # ---------------------------------------------
 
         send_to_google(products)
-
-        # ---------------------------------------------
-        # GOOGLE DRIVE EXCEL
-        # ---------------------------------------------
-        upload_excel_to_google(products)
 
         save_status(
             False,
