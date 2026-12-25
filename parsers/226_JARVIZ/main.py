@@ -28,7 +28,7 @@ GID = "1280063598"
 
 SHEET_URL = (
     f"https://docs.google.com/spreadsheets/d/{SHEET_ID}"
-    f"/export?format=xlsx&gid={GID}"
+    f"/export?format=xlsx"
 )
 
 OUTPUT_DIR = os.path.join("output", SUPPLIER)
