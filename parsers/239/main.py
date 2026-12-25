@@ -115,6 +115,7 @@ def save_status(running=False, progress=0, user="", file_path=""):
 # LOGIN
 # =====================================================
 
+
 def login():
 
     if not EMAIL or not PASSWORD:
@@ -129,24 +130,35 @@ def login():
 
     soup = BeautifulSoup(response.text, "html.parser")
 
-    form = soup.select_one("form")
+    login_form = None
+
+    for form in soup.select("form"):
+
+        names = {
+            inp.get("name")
+            for inp in form.select("input[name]")
+        }
+
+        if "email" in names and "password" in names:
+            login_form = form
+            break
+
+    if not login_form:
+        raise RuntimeError(
+            "Не найдена форма авторизации Masterberg"
+        )
 
     payload = {}
 
-    if form:
-
-        for inp in form.select("input"):
-
-            name = inp.get("name")
-
-            if name:
-                payload[name] = inp.get("value", "")
+    for inp in login_form.select("input[name]"):
+        name = inp.get("name")
+        payload[name] = inp.get("value", "")
 
     payload["email"] = EMAIL
     payload["password"] = PASSWORD
 
-    action = form.get("action") if form else login_url
-    post_url = urljoin(login_url, action or login_url)
+    action = login_form.get("action") or login_url
+    post_url = urljoin(login_url, action)
 
     response = session.post(
         post_url,
@@ -158,7 +170,14 @@ def login():
 
     response.raise_for_status()
 
-    print("🔐 LOGIN REQUEST SENT")
+    if "/login" in response.url.lower():
+        raise RuntimeError(
+            "Авторизация Masterberg не пройдена. "
+            "Проверь логин и пароль."
+        )
+
+    print("✅ MASTERBERG LOGIN SUCCESS")
+    print("🔗 LOGIN URL:", response.url)
 
 
 # =====================================================
@@ -559,6 +578,11 @@ def run_parser():
             time.sleep(0.2)
 
         products = list(products_by_url.values())
+        if not products:
+            raise RuntimeError(
+                "Masterberg: товары не найдены. "
+                "Проверь авторизацию и структуру страниц."
+            )
 
         print("📊 UNIQUE PRODUCTS:", len(products))
 
