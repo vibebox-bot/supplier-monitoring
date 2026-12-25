@@ -505,6 +505,7 @@ def get_last_page(soup):
 
     pages = [1]
 
+    # Страницы из ссылок пагинации
     for a in soup.select("ul.pagination a[href]"):
 
         href = a.get("href", "")
@@ -514,8 +515,39 @@ def get_last_page(soup):
         if match:
             pages.append(int(match.group(1)))
 
-    return max(pages)
+    # Общее количество товаров из текста:
+    # "Показано с 61 по 75 из 311"
+    text = clean(soup.get_text(" ", strip=True))
 
+    match = re.search(
+        r"Показано\s+с\s+\d+\s+по\s+\d+\s+из\s+(\d+)",
+        text,
+        re.IGNORECASE
+    )
+
+    if match:
+
+        total_products = int(match.group(1))
+
+        # Ищем количество товаров на странице
+        shown = re.search(
+            r"Показано\s+с\s+(\d+)\s+по\s+(\d+)\s+из\s+\d+",
+            text,
+            re.IGNORECASE
+        )
+
+        if shown:
+
+            first = int(shown.group(1))
+            last = int(shown.group(2))
+            per_page = last - first + 1
+
+            if per_page > 0:
+                pages.append(
+                    (total_products + per_page - 1) // per_page
+                )
+
+    return max(pages)
 
 # =====================================================
 # PARSE CATEGORY
