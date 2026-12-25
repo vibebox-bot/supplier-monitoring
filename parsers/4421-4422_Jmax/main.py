@@ -9,6 +9,7 @@ import logging
 import requests
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.parse import urljoin, urlparse, urlunparse, parse_qs, urlencode
 
 from bs4 import BeautifulSoup
@@ -92,7 +93,7 @@ def save_status(running=False, progress=0, user="", error=""):
         "running": running,
         "progress": progress,
         "user": user,
-        "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "time": datetime.now(ZoneInfo("Europe/Kyiv")).strftime("%Y-%m-%d %H:%M:%S"),
         "file_path": FILE_PATH if os.path.exists(FILE_PATH) else "",
         "error": error,
     }
@@ -150,8 +151,7 @@ def canonical_url(url):
 def save_workbook(rows, path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
 
-    now = datetime.now()
-
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
     wb = Workbook()
 
     # ---------------------------------------------
@@ -163,7 +163,7 @@ def save_workbook(rows, path):
 
     info_ws.append(["Параметр", "Значение"])
     info_ws.append(["Поставщик", "Харьковская 4421-4422 Jmax"])
-    info_ws.append(["Дата парсинга", now.strftime("%Y-%m-%d")])
+    info_ws.append(["Дата парсинга", now.strftime("%d.%m.%Y")])
     info_ws.append(["Время парсинга", now.strftime("%H:%M:%S")])
     info_ws.append(["Количество товаров", len(rows)])
 
@@ -213,29 +213,6 @@ def save_workbook(rows, path):
     wb.save(path)
     wb.close()
 
-
-
-def reset_output_or_stop():
-    try:
-        if os.path.exists(TEMP_PATH):
-            os.remove(TEMP_PATH)
-
-        save_workbook([], TEMP_PATH)
-        os.replace(TEMP_PATH, FILE_PATH)
-
-    except PermissionError as exc:
-        try:
-            if os.path.exists(TEMP_PATH):
-                os.remove(TEMP_PATH)
-        except OSError:
-            pass
-
-        raise ParserError(
-            "Excel заблокирован или открыт. "
-            "Закрой 4421-4422_Jmax_LIVE.xlsx и запусти парсер снова."
-        ) from exc
-
-
 def google_request(payload):
     if not GOOGLE_SCRIPT_URL or not GOOGLE_API_KEY:
         raise ParserError(
@@ -271,19 +248,24 @@ def google_request(payload):
         ) from exc
 
 
+
 def send_to_google(rows):
-    upload_id = (
-        f"{SUPPLIER}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    )
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
+    upload_id = f"{SUPPLIER}_{now.strftime('%Y%m%d_%H%M%S')}"
 
     logging.info("Начинаем загрузку в Google Sheets.")
 
-    google_request({
-        "action": "start_upload",
-        "supplier": SUPPLIER,
-        "upload_id": upload_id
-    })
+    # Сначала сохраняем Excel
+    try:
+        save_workbook(rows, FILE_PATH + ".tmp")
+        os.replace(FILE_PATH + ".tmp", FILE_PATH)
+    except PermissionError as exc:
+        raise ParserError(
+            "Excel заблокирован. Закрой итоговый файл."
+        ) from exc
+    
 
+    # Подготовка товаров
     products = []
 
     for row in rows:
@@ -300,6 +282,14 @@ def send_to_google(rows):
 
     total = len(products)
 
+    # Начало загрузки
+    google_request({
+        "action": "start_upload",
+        "supplier": SUPPLIER,
+        "upload_id": upload_id
+    })
+
+    # Пакетная загрузка
     for start in range(0, total, BATCH_SIZE):
         batch = products[start:start + BATCH_SIZE]
 
@@ -316,6 +306,7 @@ def send_to_google(rows):
             total
         )
 
+    # Завершение загрузки
     google_request({
         "action": "finish_upload",
         "supplier": SUPPLIER,
@@ -325,10 +316,11 @@ def send_to_google(rows):
 
     logging.info("Товары обновлены в Google Sheets.")
 
-
-def upload_excel_to_google(rows):
-    now = datetime.now()
-    filename = f"{SUPPLIER}_{now.strftime('%Y-%m-%d_%H-%M-%S')}.xlsx"
+    # Загрузка Excel в Google Drive
+    filename = (
+        f"{SUPPLIER}_"
+        f"{now.strftime('%Y-%m-%d_%H-%M-%S')}.xlsx"
+    )
 
     with open(FILE_PATH, "rb") as f:
         file_base64 = base64.b64encode(f.read()).decode("utf-8")
@@ -337,11 +329,11 @@ def upload_excel_to_google(rows):
         "action": "upload_excel",
         "supplier": SUPPLIER,
         "filename": filename,
-        "products_count": len(rows),
+        "products_count": total,
         "file_base64": file_base64
     })
 
-    logging.info(f"Excel отправлен в Google Drive: {filename}")
+    logging.info("Excel отправлен в Google Drive: %s", filename)
 
 
 def goto_html(page, url):
@@ -771,7 +763,6 @@ def run_parser():
     try:
         os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-        reset_output_or_stop()
         save_status(True, 0, USER)
 
         with sync_playwright() as playwright:
@@ -861,19 +852,8 @@ def run_parser():
             browser.close()
             browser = None
 
-        save_workbook(rows, TEMP_PATH)
-
-        try:
-            os.replace(TEMP_PATH, FILE_PATH)
-        except PermissionError as exc:
-            raise ParserError(
-                "Excel заблокирован. Закрой итоговый файл."
-            ) from exc
-
-        logging.info("Локальный Excel сохранён: %s", FILE_PATH)
 
         send_to_google(rows)
-        upload_excel_to_google(rows)
 
         save_status(False, 100, USER)
 
