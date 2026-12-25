@@ -552,12 +552,16 @@ def get_last_page(soup):
 # PARSE CATEGORY
 # =====================================================
 
+
 def parse_category(cat_url):
     items = []
     first = get_soup(cat_url)
     last_page = get_last_page(first)
 
+    seen_urls = set()
+
     for page in range(1, last_page + 1):
+
         if page == 1:
             soup = first
         else:
@@ -575,13 +579,21 @@ def parse_category(cat_url):
         cards = soup.select("div.product-thumb")
 
         for card in cards:
-            a = card.select_one('a[href*="product_id="]')
+            a = card.select_one(".product-name a")
 
             if not a:
                 continue
 
+            href = a.get("href", "").strip()
+            url = urljoin(BASE, href)
+
+            if not href or url in seen_urls:
+                continue
+
             title = clean(a.get_text())
-            url = urljoin(BASE, a.get("href", "").strip())
+
+            if not title:
+                continue
 
             sku_el = card.select_one(".product-model")
             sku = clean(sku_el.get_text()) if sku_el else ""
@@ -594,8 +606,51 @@ def parse_category(cat_url):
             status_text = clean(btn.get_text()) if btn else ""
             availability = parse_availability(status_text)
 
-            if not title or not url:
+            items.append({
+                "sku": sku,
+                "title": title,
+                "price": price,
+                "currency": currency,
+                "availability": availability,
+                "url": url
+            })
+
+            seen_urls.add(url)
+
+        # Дополнительный поиск карточек по product_id
+        for a in soup.select('a[href*="product_id="]'):
+
+            href = a.get("href", "").strip()
+            url = urljoin(BASE, href)
+
+            if not href or url in seen_urls:
                 continue
+
+            card = a.find_parent("div", class_="product-thumb")
+
+            if not card:
+                continue
+
+            name_link = card.select_one(".product-name a")
+
+            if not name_link:
+                continue
+
+            title = clean(name_link.get_text())
+
+            if not title:
+                continue
+
+            sku_el = card.select_one(".product-model")
+            sku = clean(sku_el.get_text()) if sku_el else ""
+
+            price_el = card.select_one("p.price span")
+            price_text = clean(price_el.get_text()) if price_el else ""
+            price, currency = parse_price(price_text)
+
+            btn = card.select_one(".actions .cart button span")
+            status_text = clean(btn.get_text()) if btn else ""
+            availability = parse_availability(status_text)
 
             items.append({
                 "sku": sku,
@@ -606,7 +661,12 @@ def parse_category(cat_url):
                 "url": url
             })
 
-    print(f"📊 CATEGORY CHECK: {len(items)} товаров собрано из {last_page} страниц")
+            seen_urls.add(url)
+
+    print(
+        f"📊 CATEGORY CHECK: {len(items)} товаров собрано из {last_page} страниц"
+    )
+
     return items
 
 # =====================================================
