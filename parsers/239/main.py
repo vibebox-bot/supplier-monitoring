@@ -553,29 +553,19 @@ def get_last_page(soup):
 # =====================================================
 
 def parse_category(cat_url):
-
     items = []
-
     first = get_soup(cat_url)
     last_page = get_last_page(first)
 
     for page in range(1, last_page + 1):
-
         if page == 1:
             soup = first
-
         else:
-
             parsed = urlparse(cat_url)
             params = parse_qs(parsed.query)
-
             params["page"] = [str(page)]
-
             query = urlencode(params, doseq=True)
-
-            page_url = urlunparse(
-                parsed._replace(query=query)
-            )
+            page_url = urlunparse(parsed._replace(query=query))
 
             if not parsed.query:
                 page_url = cat_url + f"?page={page}"
@@ -584,39 +574,7 @@ def parse_category(cat_url):
 
         cards = soup.select("div.product-thumb")
 
-        all_links = soup.select(".product-name a")
-
-        print(
-            f"   🔍 DEBUG: product-thumb={len(cards)}, "
-            f"product-name links={len(all_links)}"
-        )
-
-        empty_sku = []
-
         for card in cards:
-            sku_el = card.select_one(".product-model")
-            sku = clean(sku_el.get_text()) if sku_el else ""
-
-            if not sku:
-                name_el = card.select_one(".product-name a")
-                name = clean(name_el.get_text()) if name_el else "Без названия"
-                empty_sku.append(name)
-
-        print(f"   🔍 DEBUG: карточек без артикула={len(empty_sku)}")
-
-        for name in empty_sku:
-            print(f"      ⚠️ БЕЗ АРТИКУЛА: {name}")
-
-
-        
-        
-        print(
-            f"   📄 PAGE {page}/{last_page}: "
-            f"найдено карточек {len(cards)}"
-        )
-        
-        for card in cards:
-
             a = card.select_one(".product-name a")
 
             if not a:
@@ -630,12 +588,10 @@ def parse_category(cat_url):
 
             price_el = card.select_one("p.price span")
             price_text = clean(price_el.get_text()) if price_el else ""
-
             price, currency = parse_price(price_text)
 
             btn = card.select_one(".actions .cart button span")
             status_text = clean(btn.get_text()) if btn else ""
-
             availability = parse_availability(status_text)
 
             if not title or not url:
@@ -650,11 +606,7 @@ def parse_category(cat_url):
                 "url": url
             })
 
-    print(
-        f"📊 CATEGORY CHECK: "
-        f"{len(items)} товаров собрано из {last_page} страниц"
-    )
-
+    print(f"📊 CATEGORY CHECK: {len(items)} товаров собрано из {last_page} страниц")
     return items
 
 # =====================================================
