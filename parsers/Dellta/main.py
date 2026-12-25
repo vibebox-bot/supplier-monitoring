@@ -9,9 +9,11 @@ import base64
 import requests
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 from openpyxl import Workbook
+from openpyxl.styles import Font, Alignment
 
 
 # =========================
@@ -104,7 +106,7 @@ def save_status(running=False, progress=0, user="", file_path=""):
         "running": running,
         "progress": progress,
         "user": user,
-        "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "time": datetime.now(ZoneInfo("Europe/Kyiv")).strftime("%Y-%m-%d %H:%M:%S"),
         "file_path": file_path
     }
 
@@ -174,12 +176,15 @@ def send_google_request(payload):
     return result
 
 
-def send_to_google(ws):
+def send_to_google(ws, wb):
 
+
+    
     print("\n☁️ Dellta: отправка товаров в Google Sheets")
 
-    upload_id = str(uuid.uuid4())
-
+    now_kyiv = datetime.now(ZoneInfo("Europe/Kyiv"))
+    upload_id = f"{SUPPLIER}_{now_kyiv.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"
+    
     products = []
 
     for row in ws.iter_rows(min_row=2, values_only=True):
@@ -204,7 +209,19 @@ def send_to_google(ws):
 
     if total == 0:
         raise RuntimeError("Нет товаров для отправки в Google Sheets")
+        
+    # Сохраняем Excel только если товары найдены
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
 
+    tmp = FILE_PATH + ".tmp"
+
+    wb.save(tmp)
+    os.replace(tmp, FILE_PATH)
+
+    print(f"📁 Excel сохранён: {FILE_PATH}")
+
+
+    
     print(f"📦 Подготовлено товаров: {total}")
 
     # Начало загрузки
@@ -664,8 +681,10 @@ def run_parser():
 
         wb = Workbook()
 
-        ws = wb.active
-        ws.title = "Dellta"
+        info = wb.active
+        info.title = "Информация о парсинге"
+
+        ws = wb.create_sheet("Товары")
 
         ws.append([
             "КОД",
@@ -674,6 +693,7 @@ def run_parser():
             "НАЛИЧИЕ",
             "ССЫЛКА"
         ])
+
 
         seen = set()
         total_products = 0
@@ -730,26 +750,39 @@ def run_parser():
             )
 
         # Информация о парсинге в Excel
-        info = wb.create_sheet("Информация о парсинге")
+        now = datetime.now(ZoneInfo("Europe/Kyiv"))
 
         info.append(["Параметр", "Значение"])
         info.append(["Поставщик", SUPPLIER])
-        info.append(["Дата", datetime.now().strftime("%Y-%m-%d")])
-        info.append(["Время", datetime.now().strftime("%H:%M:%S")])
+        info.append(["Дата парсинга", now.strftime("%d.%m.%Y")])
+        info.append(["Время парсинга", now.strftime("%H:%M:%S")])
         info.append(["Количество товаров", total_products])
+        
+        # Оформление вкладки с информацией
+        info.column_dimensions["A"].width = 25
+        info.column_dimensions["B"].width = 30
 
-        # Сохраняем Excel
-        os.makedirs(OUTPUT_DIR, exist_ok=True)
+        for cell in info[1]:
+            cell.font = Font(bold=True)
 
-        tmp = FILE_PATH + ".tmp"
+        # Оформление вкладки с товарами
+        for cell in ws[1]:
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(horizontal="center")
 
-        wb.save(tmp)
-        os.replace(tmp, FILE_PATH)
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = ws.dimensions
 
-        print(f"📁 Excel сохранён: {FILE_PATH}")
+        widths = [18, 50, 15, 20, 70]
+
+        for index, width in enumerate(widths, start=1):
+            ws.column_dimensions[
+                ws.cell(row=1, column=index).column_letter
+            ].width = width
+    
 
         # Передаём данные в Google
-        send_to_google(ws)
+        send_to_google(ws, wb)
 
         save_status(
             False,
