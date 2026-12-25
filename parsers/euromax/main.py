@@ -4,12 +4,15 @@ import uuid
 import base64
 import requests
 from datetime import datetime
-from io import BytesIO
+from zoneinfo import ZoneInfo
 from openpyxl import Workbook
+from openpyxl.styles import Font, Alignment
 
 SUPPLIER = "EUROMAX"
 PRICE_URL = "https://euromax.od.ua/price.json"
 BATCH_SIZE = 200
+OUTPUT_DIR = os.path.abspath("output/EUROMAX")
+FILE_PATH = os.path.join(OUTPUT_DIR, "EUROMAX_LIVE.xlsx")
 
 
 
@@ -189,44 +192,98 @@ def send_to_google(products):
     print("Google Таблица обновлена!")
 
 
-def upload_excel(products):
-    print("Создаём полный Excel...")
+def upload_excel(all_products):
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
+    timestamp = now.strftime("%Y-%m-%d_%H-%M-%S")
+    filename = f"EUROMAX_{timestamp}.xlsx"
 
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "EUROMAX"
+    wb = Workbook()
 
-    sheet.append([
+    # Первый лист — информация о парсинге
+    info = wb.active
+    info.title = "Информация о парсинге"
+
+    info.append(["Параметр", "Значение"])
+    info.append(["Поставщик", SUPPLIER])
+    info.append(["Дата", now.strftime("%d.%m.%Y")])
+    info.append(["Время", now.strftime("%H:%M:%S")])
+    info.append(["Количество товаров", len(all_products)])
+    info.append(["Валюта", "USD"])
+
+    # Второй лист — товары
+    ws = wb.create_sheet("Товары")
+
+    ws.append([
         "Артикул",
-        "Наименование",
-        "Опт USD",
+        "Название",
+        "Цена",
+        "Валюта",
         "Наличие",
         "Ссылка"
     ])
 
-    for product in products:
-        sheet.append([
+    for product in all_products:
+        ws.append([
             product["sku"],
             product["title"],
             product["price"],
+            product["currency"],
             product["availability"],
             product["url"]
         ])
 
-    output = BytesIO()
-    workbook.save(output)
+    # Оформление листа с информацией
+    for cell in info[1]:
+        cell.font = Font(bold=True)
 
-    filename = "EUROMAX_" + datetime.now().strftime("%Y%m%d_%H%M%S") + ".xlsx"
+    info.column_dimensions["A"].width = 25
+    info.column_dimensions["B"].width = 35
+
+    # Оформление таблицы товаров
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(horizontal="center")
+
+    widths = {
+        "A": 20,
+        "B": 65,
+        "C": 16,
+        "D": 12,
+        "E": 25,
+        "F": 85
+    }
+
+    for column, width in widths.items():
+        ws.column_dimensions[column].width = width
+
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+
+    for row in ws.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = Alignment(vertical="top")
+
+    # Сохраняем локальный Excel безопасно
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+    temp_path = FILE_PATH + ".tmp"
+    wb.save(temp_path)
+    os.replace(temp_path, FILE_PATH)
+
+    print(f"📁 Excel сохранён: {FILE_PATH}")
+
+    # Отправляем Excel в Google Drive
+    with open(FILE_PATH, "rb") as file:
+        excel_base64 = base64.b64encode(file.read()).decode("utf-8")
 
     post_to_google({
         "action": "upload_excel",
         "supplier": SUPPLIER,
         "filename": filename,
-        "products_count": len(products),
-        "file_base64": base64.b64encode(output.getvalue()).decode("utf-8")
+        "file": excel_base64
     })
 
-    print("Excel отправлен на Google Drive!")
+    print("📤 Excel отправлен в Google Drive")
 
 
 def main():
@@ -234,12 +291,13 @@ def main():
 
     all_products, unique_products = get_products()
 
-    send_to_google(unique_products)
-
     try:
         upload_excel(all_products)
     except Exception as error:
         print("Предупреждение: Excel не загружен:", error)
+
+    send_to_google(unique_products)
+    
 
     print("EUROMAX: проверка завершена успешно!")
 
