@@ -584,6 +584,23 @@ def parse_category(cat_url):
 
         cards = soup.select("div.product-thumb")
 
+        all_links = soup.select(".product-name a")
+
+        print(
+            f"   🔍 DEBUG: product-thumb={len(cards)}, "
+            f"product-name links={len(all_links)}"
+        )
+
+        empty_sku = 0
+
+        for card in cards:
+            sku_el = card.select_one(".product-model")
+            if not clean(sku_el.get_text()) if sku_el else True:
+                empty_sku += 1
+
+        print(f"   🔍 DEBUG: карточек без артикула={empty_sku}")
+
+        
         print(
             f"   📄 PAGE {page}/{last_page}: "
             f"найдено карточек {len(cards)}"
