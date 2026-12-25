@@ -12,18 +12,55 @@ PRICE_URL = "https://euromax.od.ua/price.json"
 BATCH_SIZE = 200
 
 
+
 def get_products():
     print("Загружаем прайс EUROMAX...")
 
-    response = requests.get(
-        PRICE_URL,
-        headers={"User-Agent": "Mozilla/5.0"},
-        timeout=180
-    )
-    response.raise_for_status()
+    try:
+        response = requests.get(
+            PRICE_URL,
+            headers={
+                "User-Agent": "Mozilla/5.0",
+                "Accept": "application/json, text/plain, */*",
+                "Cache-Control": "no-cache"
+            },
+            timeout=180
+        )
 
-    data = response.json()
-    products_data = data.get("products", [])
+        print("HTTP статус прайса:", response.status_code)
+        print("Content-Type:", response.headers.get("Content-Type", ""))
+
+        response.raise_for_status()
+
+    except requests.RequestException as error:
+        raise RuntimeError(
+            f"Не удалось загрузить прайс EUROMAX: {error}"
+        ) from error
+
+    try:
+        data = response.json()
+
+    except requests.exceptions.JSONDecodeError as error:
+        preview = response.text[:500].replace("\n", " ").strip()
+
+        raise RuntimeError(
+            "EUROMAX вернул не JSON.\n"
+            f"HTTP: {response.status_code}\n"
+            f"Content-Type: {response.headers.get('Content-Type', '')}\n"
+            f"Начало ответа сервера: {preview}"
+        ) from error
+
+    if not isinstance(data, dict):
+        raise RuntimeError(
+            "Неверная структура прайса EUROMAX: ожидался JSON-объект."
+        )
+
+    products_data = data.get("products")
+
+    if not isinstance(products_data, list):
+        raise RuntimeError(
+            "В прайсе EUROMAX отсутствует список products."
+        )
 
     print("Версия прайса:", data.get("version"))
     print("Товаров в источнике:", len(products_data))
@@ -31,7 +68,7 @@ def get_products():
     products = []
 
     for item in products_data:
-        if len(item) < 10:
+        if not isinstance(item, (list, tuple)) or len(item) < 10:
             continue
 
         sku = str(item[0]).strip()
@@ -44,7 +81,9 @@ def get_products():
             continue
 
         try:
-            price = float(price_raw.replace(",", ".").replace(" ", ""))
+            price = float(
+                price_raw.replace(",", ".").replace(" ", "")
+            )
         except ValueError:
             continue
 
@@ -65,11 +104,12 @@ def get_products():
         })
 
     if not products:
-        raise RuntimeError("Не удалось получить товары из прайса!")
+        raise RuntimeError(
+            "Не удалось получить товары из прайса EUROMAX!"
+        )
 
     print("Всего подготовлено товаров:", len(products))
 
-    # Убираем дубли URL только для Google Таблицы
     unique_products = []
     seen_urls = set()
 
@@ -84,6 +124,7 @@ def get_products():
     print("Повторяющихся URL:", len(products) - len(unique_products))
 
     return products, unique_products
+
 
 
 def post_to_google(payload):
