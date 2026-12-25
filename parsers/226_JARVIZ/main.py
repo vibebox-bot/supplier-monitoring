@@ -152,60 +152,140 @@ def normalize_price(value):
         return ""
 
 
+
+def normalize_header(value):
+    if value is None:
+        return ""
+
+    return re.sub(
+        r"\s+",
+        " ",
+        str(value).replace("\xa0", " ").strip().lower()
+    )
+
+
+def find_header(sheet):
+    for row_number in range(1, min(sheet.max_row, 15) + 1):
+        headers = {}
+
+        for column in range(1, sheet.max_column + 1):
+            value = normalize_header(
+                sheet.cell(row_number, column).value
+            )
+
+            if value:
+                headers[value] = column
+
+        # Полностью пропускаем листы с оптовой и дроп-ценой
+        if "цена опт" in headers or "цена дроп" in headers:
+            return None
+
+        name_col = headers.get("наименование")
+        price_col = headers.get("цена")
+
+        if name_col and price_col:
+            return {
+                "header_row": row_number,
+                "name_col": name_col,
+                "price_col": price_col,
+                "status_col": (
+                    headers.get("статус")
+                    or headers.get("наличие")
+                    or 4
+                )
+            }
+
+    return None
+
+
+
+
+
 # ==========================================================
 # ПОЛУЧЕНИЕ ТОВАРОВ
 # ==========================================================
 
+
 def get_products():
     workbook = download_sheet()
-    sheet = workbook.active
 
     products = []
     seen = set()
 
-    for row in range(2, sheet.max_row + 1):
-        name = get_cell_text(sheet.cell(row, 1).value)
-        price_cell = sheet.cell(row, 3)
-        availability = get_cell_text(sheet.cell(row, 4).value)
+    print(f"Всего листов Excel: {len(workbook.worksheets)}")
 
-        if not name:
+    for sheet in workbook.worksheets:
+        print(f"Проверяем лист: {sheet.title}")
+
+        columns = find_header(sheet)
+
+        if not columns:
+            print(f"Пропускаем лист: {sheet.title}")
             continue
 
-        price = get_price_from_cell(price_cell)
+        header_row = columns["header_row"]
+        name_col = columns["name_col"]
+        price_col = columns["price_col"]
+        status_col = columns["status_col"]
 
-        # Пропускаем заголовки категорий
-        if not price:
-            continue
+        sheet_count = 0
 
-        # Наименование является артикулом и ключом товара
-        key = re.sub(r"\s+", " ", name).strip().casefold()
+        for row in range(header_row + 1, sheet.max_row + 1):
+            name = get_cell_text(
+                sheet.cell(row, name_col).value
+            )
 
-        if key in seen:
-            continue
+            if not name:
+                continue
 
-        seen.add(key)
+            price = get_price_from_cell(
+                sheet.cell(row, price_col)
+            )
 
-        # В URL передаём стабильный идентификатор по названию.
-        # Реальной ссылки на карточку товара в источнике нет.
-        product_key = "jarviz://" + quote(key, safe="")
+            if not price:
+                continue
 
-        products.append({
-            "sku": name,
-            "title": name,
-            "price": price,
-            "currency": "USD",
-            "availability": availability or "Не указано",
-            "url": product_key
-        })
+            availability = get_cell_text(
+                sheet.cell(row, status_col).value
+            )
+
+            key = re.sub(
+                r"\s+",
+                " ",
+                name
+            ).strip().casefold()
+
+            if key in seen:
+                continue
+
+            seen.add(key)
+
+            product_key = "jarviz://" + quote(key, safe="")
+
+            products.append({
+                "sku": name,
+                "title": name,
+                "price": price,
+                "currency": "USD",
+                "availability": availability or "Не указано",
+                "url": product_key
+            })
+
+            sheet_count += 1
+
+        print(
+            f"Лист {sheet.title}: добавлено {sheet_count} товаров"
+        )
 
     workbook.close()
 
-    print(f"Найдено уникальных товаров: {len(products)}")
+    print(f"Всего уникальных товаров: {len(products)}")
 
     if not products:
-        raise RuntimeError("Товары в таблице не найдены.")
+        raise RuntimeError("Товары не найдены.")
 
     return products
+
 
 
 # ==========================================================
