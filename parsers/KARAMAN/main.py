@@ -6,6 +6,7 @@ import time
 import uuid
 import base64
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urljoin
 
@@ -35,7 +36,7 @@ BATCH_SIZE = 200
 OUTPUT_DIR = os.path.abspath("output/KARAMAN")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-timestamp = datetime.now().strftime("%d-%m-%Y_%H-%M-%S")
+timestamp = datetime.now(ZoneInfo("Europe/Kyiv")).strftime("%d-%m-%Y_%H-%M-%S")
 FILE_PATH = os.path.join(OUTPUT_DIR, f"KARAMAN_{timestamp}.xlsx")
 
 HEADERS = {
@@ -330,8 +331,27 @@ def read_feed():
 
 def save_excel(rows):
     wb = Workbook()
-    ws = wb.active
-    ws.title = "KARAMAN"
+
+    # Первый лист — информация о парсинге
+    info = wb.active
+    info.title = "Информация о парсинге"
+
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
+
+    info.append(["Параметр", "Значение"])
+    info.append(["Поставщик", SUPPLIER])
+    info.append(["Дата парсинга", now.strftime("%d.%m.%Y")])
+    info.append(["Время парсинга", now.strftime("%H:%M:%S")])
+    info.append(["Количество товаров", len(rows)])
+
+    info.column_dimensions["A"].width = 25
+    info.column_dimensions["B"].width = 30
+
+    for cell in info[1]:
+        cell.font = Font(bold=True)
+
+    # Второй лист — товары
+    ws = wb.create_sheet("Товары")
 
     ws.append([
         "Артикул",
@@ -375,10 +395,13 @@ def save_excel(rows):
         for cell in row:
             cell.alignment = Alignment(vertical="top")
 
-    wb.save(FILE_PATH)
+    # Сохраняем через временный файл
+    tmp = FILE_PATH + ".tmp"
+
+    wb.save(tmp)
+    os.replace(tmp, FILE_PATH)
 
     print("📊 Подготовленный Excel сохранён.", flush=True)
-
 
 # ==========================================================
 # GOOGLE APPS SCRIPT
