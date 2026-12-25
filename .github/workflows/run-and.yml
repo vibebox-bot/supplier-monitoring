@@ -53,6 +53,8 @@ jobs:
           JMAX_PASSWORD: ${{ secrets.JMAX_PASSWORD }}
           MASTERBERG_EMAIL: ${{ secrets.MASTERBERG_EMAIL }}
           MASTERBERG_PASSWORD: ${{ secrets.MASTERBERG_PASSWORD }}
+          KMT_LOGIN: ${{ secrets.KMT_LOGIN }}
+          KMT_PASSWORD: ${{ secrets.KMT_PASSWORD }}
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
 
