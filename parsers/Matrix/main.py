@@ -8,10 +8,12 @@ import threading
 import requests
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.parse import urljoin
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from bs4 import BeautifulSoup
 from openpyxl import Workbook
+from openpyxl.styles import Font, Alignment
 
 
 SUPPLIER = "Matrix"
@@ -460,21 +462,36 @@ def save_excel(products):
 
     os.makedirs("output", exist_ok=True)
 
-    now = datetime.now()
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
 
     filename = f"Matrix_{now.strftime('%Y-%m-%d_%H-%M-%S')}.xlsx"
     filepath = os.path.join("output", filename)
 
     wb = Workbook()
 
+    # =========================
+    # ИНФОРМАЦИЯ О ПАРСИНГЕ
+    # =========================
+
     info = wb.active
     info.title = "Информация о парсинге"
 
+    info.append(["Параметр", "Значение"])
     info.append(["Поставщик", SUPPLIER])
-    info.append(["Дата", now.strftime("%d.%m.%Y")])
-    info.append(["Время", now.strftime("%H:%M:%S")])
+    info.append(["Дата парсинга", now.strftime("%d.%m.%Y")])
+    info.append(["Время парсинга", now.strftime("%H:%M:%S")])
     info.append(["Количество товаров", len(products)])
     info.append(["Валюта", "USD"])
+
+    info.column_dimensions["A"].width = 25
+    info.column_dimensions["B"].width = 30
+
+    for cell in info[1]:
+        cell.font = Font(bold=True)
+
+    # =========================
+    # ТОВАРЫ
+    # =========================
 
     ws = wb.create_sheet("Товары")
 
@@ -497,9 +514,43 @@ def save_excel(products):
             p["url"]
         ])
 
-    wb.save(filepath)
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+
+    widths = {
+        "A": 20,
+        "B": 65,
+        "C": 16,
+        "D": 12,
+        "E": 20,
+        "F": 85
+    }
+
+    for column, width in widths.items():
+        ws.column_dimensions[column].width = width
+
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(vertical="center")
+
+    for row in ws.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = Alignment(vertical="top")
+
+    # =========================
+    # БЕЗОПАСНОЕ СОХРАНЕНИЕ
+    # =========================
+
+    tmp = filepath + ".tmp"
+
+    wb.save(tmp)
+    os.replace(tmp, filepath)
 
     print(f"📁 Excel сохранён: {filepath}")
+
+    # =========================
+    # ОТПРАВКА EXCEL В GOOGLE DRIVE
+    # =========================
 
     with open(filepath, "rb") as file:
         file_base64 = base64.b64encode(
@@ -515,7 +566,6 @@ def save_excel(products):
     })
 
     print("✅ Excel передан в Google Drive")
-
 
 # =========================
 # MAIN
@@ -607,8 +657,8 @@ def run_parser():
     if not results:
         raise Exception("Не удалось получить карточки товаров")
 
-    upload_to_google(results)
     save_excel(results)
+    upload_to_google(results)
 
     print("🎉 MATRIX: работа завершена")
 
