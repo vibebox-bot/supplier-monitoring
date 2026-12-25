@@ -583,8 +583,13 @@ def parse_category(cat_url):
 
             soup = get_soup(page_url)
 
-        cards = soup.select("div.product-layout")
 
+        cards = soup.select(
+            "div.product-layout, "
+            ".product-layout"
+        )
+
+        
         for card in cards:
 
             a = card.select_one(".product-name a")
@@ -620,8 +625,12 @@ def parse_category(cat_url):
                 "url": url
             })
 
-    return items
+    print(
+        f"📊 CATEGORY CHECK: "
+        f"{len(items)} товаров собрано из {last_page} страниц"
+    )
 
+    return items
 
 # =====================================================
 # MAIN
