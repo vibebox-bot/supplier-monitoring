@@ -10,8 +10,10 @@ import sys
 
 from io import BytesIO
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 from openpyxl import Workbook
+from openpyxl.styles import Font, Alignment
 
 print("🔥 Melad")
 
@@ -93,7 +95,7 @@ def save_status(running=False, progress=0, user="", file_path="", error=""):
         "running": running,
         "progress": progress,
         "user": user,
-        "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "time": datetime.now(ZoneInfo("Europe/Kyiv")).strftime("%Y-%m-%d %H:%M:%S"),
         "file_path": file_path,
         "error": error
     }
@@ -528,33 +530,95 @@ def run_parser():
         # EXCEL
         # =========================
 
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Товары"
+        now = datetime.now(ZoneInfo("Europe/Kyiv"))
 
-        ws.append(["SKU", "TITLE", "PRICE", "STATUS", "URL"])
+        filename = (
+            "Melad_" +
+            now.strftime("%Y-%m-%d_%H-%M-%S") +
+            ".xlsx"
+        )
+
+        wb = Workbook()
+
+        # =========================
+        # ИНФОРМАЦИЯ О ПАРСИНГЕ
+        # =========================
+
+        info = wb.active
+        info.title = "Информация о парсинге"
+
+        info.append(["Параметр", "Значение"])
+        info.append(["Поставщик", SUPPLIER])
+        info.append(["Дата парсинга", now.strftime("%d.%m.%Y")])
+        info.append(["Время парсинга", now.strftime("%H:%M:%S")])
+        info.append(["Количество товаров", len(products)])
+
+        info.column_dimensions["A"].width = 25
+        info.column_dimensions["B"].width = 30
+
+        for cell in info[1]:
+            cell.font = Font(bold=True)
+
+        # =========================
+        # ТОВАРЫ
+        # =========================
+
+        ws = wb.create_sheet("Товары")
+
+        ws.append([
+            "Артикул",
+            "Название",
+            "Цена",
+            "Валюта",
+            "Наличие",
+            "Ссылка"
+        ])
 
         for product in products:
             ws.append([
                 product["sku"],
                 product["title"],
                 product["price"],
+                product["currency"],
                 product["availability"],
                 product["url"]
             ])
 
-        info = wb.create_sheet("Информация о парсинге")
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = ws.dimensions
 
-        info.append(["Параметр", "Значение"])
-        info.append(["Поставщик", SUPPLIER])
-        info.append(["Дата и время", datetime.now().strftime("%Y-%m-%d %H:%M:%S")])
-        info.append(["Количество товаров", len(products)])
+        widths = {
+            "A": 20,
+            "B": 65,
+            "C": 16,
+            "D": 12,
+            "E": 25,
+            "F": 85
+        }
+
+        for column, width in widths.items():
+            ws.column_dimensions[column].width = width
+
+        for cell in ws[1]:
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(vertical="center")
+
+        for row in ws.iter_rows(min_row=2):
+            for cell in row:
+                cell.alignment = Alignment(vertical="top")
+
+        # =========================
+        # БЕЗОПАСНОЕ СОХРАНЕНИЕ
+        # =========================
 
         os.makedirs(OUTPUT_DIR, exist_ok=True)
 
         tmp = FILE_PATH + ".tmp"
+
         wb.save(tmp)
         os.replace(tmp, FILE_PATH)
+
+        print(f"📁 Excel сохранён: {FILE_PATH}")
 
         # Excel в памяти для Google Drive
         excel_buffer = BytesIO()
@@ -569,12 +633,6 @@ def run_parser():
         # =========================
 
         save_status(True, 90, USER, FILE_PATH)
-
-        filename = (
-            "Melad_" +
-            datetime.now().strftime("%Y-%m-%d_%H-%M-%S") +
-            ".xlsx"
-        )
 
         upload_to_google(
             products,
