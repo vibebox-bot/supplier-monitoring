@@ -579,18 +579,32 @@ def parse_category(cat_url):
         cards = soup.select("div.product-thumb")
 
         for card in cards:
-            a = card.select_one(".product-name a")
+            a = card.select_one(
+                ".product-name a[href*='product_id='], "
+                ".image-carousel-category a[href*='product_id='], "
+                "a[href*='product_id=']"
+            )
 
             if not a:
                 continue
 
             href = a.get("href", "").strip()
+            
             url = urljoin(BASE, href)
 
             if not href or url in seen_urls:
                 continue
 
-            title = clean(a.get_text())
+            name_el = card.select_one(".product-name a")
+
+            title = clean(name_el.get_text()) if name_el else ""
+
+            if not title:
+                image = card.select_one(".image img")
+                title = clean(
+                    image.get("alt", "") or image.get("title", "")
+                ) if image else ""
+
 
             if not title:
                 continue
