@@ -360,16 +360,40 @@ def send_to_google(products):
 # =====================================================
 
 
-def upload_excel_to_google(products_count):
+
+def upload_excel_to_google(products):
 
     now = datetime.now()
 
-    date_text = now.strftime("%d.%m.%Y")
+    date_text = now.strftime("%Y-%m-%d")
     time_text = now.strftime("%H:%M:%S")
 
+    filename = f"239_{now.strftime('%Y-%m-%d_%H-%M-%S')}.xlsx"
+
     wb = Workbook()
-    ws = wb.active
-    ws.title = "239"
+
+    # ---------------------------------------------
+    # ИНФОРМАЦИЯ О ПАРСИНГЕ
+    # ---------------------------------------------
+
+    info_ws = wb.active
+    info_ws.title = "Информация о парсинге"
+
+    info_ws.append(["Параметр", "Значение"])
+    info_ws.append(["Поставщик", "Харьковская 239"])
+    info_ws.append(["Дата парсинга", date_text])
+    info_ws.append(["Время парсинга", time_text])
+    info_ws.append(["Количество товаров", len(products)])
+    info_ws.append(["Валюта", "Разные валюты"])
+
+    info_ws.column_dimensions["A"].width = 25
+    info_ws.column_dimensions["B"].width = 30
+
+    # ---------------------------------------------
+    # ТОВАРЫ
+    # ---------------------------------------------
+
+    ws = wb.create_sheet("Товары")
 
     ws.append([
         "Артикул",
@@ -380,30 +404,36 @@ def upload_excel_to_google(products_count):
         "Ссылка"
     ])
 
-    # Данные товаров берём из уже сохранённого Excel
-    from openpyxl import load_workbook
+    for product in products:
+        ws.append([
+            product["sku"],
+            product["title"],
+            product["price"],
+            product["currency"],
+            product["availability"],
+            product["url"]
+        ])
 
-    source_wb = load_workbook(FILE_PATH, read_only=True)
-    source_ws = source_wb.active
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
 
-    for row in source_ws.iter_rows(min_row=2, values_only=True):
-        ws.append(row)
+    ws.column_dimensions["A"].width = 20
+    ws.column_dimensions["B"].width = 55
+    ws.column_dimensions["C"].width = 15
+    ws.column_dimensions["D"].width = 12
+    ws.column_dimensions["E"].width = 22
+    ws.column_dimensions["F"].width = 70
 
-    source_wb.close()
+    # ---------------------------------------------
+    # СОХРАНЕНИЕ И ЗАГРУЗКА В GOOGLE DRIVE
+    # ---------------------------------------------
 
-    info_ws = wb.create_sheet("Информация о парсинге")
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-    info_ws.append(["Параметр", "Значение"])
-    info_ws.append(["Поставщик", "Харьковская 239"])
-    info_ws.append(["Дата парсинга", date_text])
-    info_ws.append(["Время парсинга", time_text])
+    tmp_file = FILE_PATH + ".tmp"
 
-    info_ws.column_dimensions["A"].width = 25
-    info_ws.column_dimensions["B"].width = 30
-
-    wb.save(FILE_PATH)
-
-    filename = f"239_{now.strftime('%d-%m-%Y_%H-%M-%S')}.xlsx"
+    wb.save(tmp_file)
+    os.replace(tmp_file, FILE_PATH)
 
     with open(FILE_PATH, "rb") as f:
         file_base64 = base64.b64encode(f.read()).decode("utf-8")
@@ -412,11 +442,12 @@ def upload_excel_to_google(products_count):
         "action": "upload_excel",
         "supplier": SUPPLIER,
         "filename": filename,
-        "products_count": products_count,
+        "products_count": len(products),
         "file_base64": file_base64
     })
 
-    print(f"✅ Excel сохранён: {filename}")
+    print(f"✅ Excel сохранён и загружен: {filename}")
+
 
 
 
