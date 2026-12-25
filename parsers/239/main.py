@@ -591,15 +591,24 @@ def parse_category(cat_url):
             f"product-name links={len(all_links)}"
         )
 
-        empty_sku = 0
+        empty_sku = []
 
         for card in cards:
             sku_el = card.select_one(".product-model")
-            if not clean(sku_el.get_text()) if sku_el else True:
-                empty_sku += 1
+            sku = clean(sku_el.get_text()) if sku_el else ""
 
-        print(f"   🔍 DEBUG: карточек без артикула={empty_sku}")
+            if not sku:
+                name_el = card.select_one(".product-name a")
+                name = clean(name_el.get_text()) if name_el else "Без названия"
+                empty_sku.append(name)
 
+        print(f"   🔍 DEBUG: карточек без артикула={len(empty_sku)}")
+
+        for name in empty_sku:
+            print(f"      ⚠️ БЕЗ АРТИКУЛА: {name}")
+
+
+        
         
         print(
             f"   📄 PAGE {page}/{last_page}: "
