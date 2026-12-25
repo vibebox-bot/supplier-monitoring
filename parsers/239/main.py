@@ -575,7 +575,7 @@ def parse_category(cat_url):
         cards = soup.select("div.product-thumb")
 
         for card in cards:
-            a = card.select_one(".product-name a")
+            a = card.select_one('a[href*="product_id="]')
 
             if not a:
                 continue
