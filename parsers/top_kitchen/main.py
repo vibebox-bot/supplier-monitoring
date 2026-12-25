@@ -529,7 +529,7 @@ def run_parser():
 
         for product in all_products:
             unique_products.append({
-                "sku": product["sku"],
+                "sku": product["article"],
                 "title": product["title"],
                 "price": product["price"],
                 "currency": "",
