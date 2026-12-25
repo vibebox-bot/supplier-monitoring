@@ -7,6 +7,7 @@ from datetime import datetime
 from bs4 import BeautifulSoup
 from openpyxl import Workbook
 import base64
+from zoneinfo import ZoneInfo
 
 import sys
 
@@ -314,7 +315,7 @@ def send_to_google(ws):
     if not google_url or not google_key:
         raise Exception("Не заданы настройки Google Sheets")
 
-    now = datetime.now()
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
     date_text = now.strftime("%d.%m.%Y")
     time_text = now.strftime("%H:%M:%S")
 
@@ -329,7 +330,9 @@ def send_to_google(ws):
         info_ws.delete_rows(1, info_ws.max_row)
     else:
         info_ws = wb.create_sheet("Информация о парсинге")
-
+    wb._sheets.remove(info_ws)
+    wb._sheets.insert(0, info_ws)
+    
     info_ws.append(["Параметр", "Значение"])
     info_ws.append(["Поставщик", "Харьковская 205 AND"])
     info_ws.append(["Дата парсинга", date_text])
@@ -372,9 +375,12 @@ def send_to_google(ws):
 
     if not products:
         raise Exception("Нет товаров для отправки в Google Таблицу")
-
+        
+    info_ws.append(["Количество товаров", len(products)])
+    
     print(f"📤 Подготовлено товаров: {len(products)}")
-
+    
+    wb.save(FILE_PATH)
     # =================================================
     # ВСПОМОГАТЕЛЬНАЯ ОТПРАВКА
     # =================================================
@@ -501,8 +507,11 @@ def run_parser():
         login()
 
         wb = Workbook()
+
         ws = wb.active
+        ws.title = "Товары"
         ws.append(["SKU", "TITLE", "PRICE", "STATUS", "URL"])
+        
 
         seen = set()
 
@@ -531,7 +540,8 @@ def run_parser():
             for sku, title, price, status, url in items:
 
                 #key = sku if sku else url
-                key = (title, price)
+                #key = (title, price)
+                key = url or sku or (title, price)
 
                 if key in seen:
                     continue
