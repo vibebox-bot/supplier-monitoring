@@ -378,6 +378,7 @@ def save_excel(products):
 # ОТПРАВКА EXCEL В GOOGLE DRIVE
 # ==========================================================
 
+
 def upload_excel():
     if not GOOGLE_SCRIPT_URL or not GOOGLE_API_KEY:
         raise RuntimeError("Не заданы GOOGLE_SCRIPT_URL или GOOGLE_API_KEY")
@@ -392,7 +393,8 @@ def upload_excel():
             "api_key": GOOGLE_API_KEY,
             "supplier": SUPPLIER,
             "filename": os.path.basename(OUTPUT_FILE),
-            "file": encoded
+            "file_base64": encoded,
+            "products_count": len(get_products())
         },
         timeout=180
     )
