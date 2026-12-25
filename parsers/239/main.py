@@ -207,31 +207,6 @@ def get_soup(url):
 
     raise RuntimeError(f"Не удалось загрузить страницу: {url}")
 
-
-
-
-def save_category_html():
-
-    login()
-
-    url = BASE + "/tv_shop"
-    response = session.get(url, timeout=30)
-    response.raise_for_status()
-
-    with open("tv_shop_requests.html", "w", encoding="utf-8") as f:
-        f.write(response.text)
-
-    print("HTML SAVED")
-
-
-
-
-
-
-
-
-
-
 def clean(value):
 
     return re.sub(r"\s+", " ", value).strip() if value else ""
@@ -802,9 +777,5 @@ def run_parser():
 
         set_lock(False)
 
-
-
-
-
 if __name__ == "__main__":
-    save_category_html()
+    run_parser()
