@@ -7,6 +7,7 @@ import uuid
 import base64
 import requests
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 from openpyxl import Workbook
 import sys
@@ -96,7 +97,7 @@ def save_status(running=False, progress=0, user="", file_path=""):
         "running": running,
         "progress": progress,
         "user": user,
-        "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "time": datetime.now(ZoneInfo("Europe/Kyiv")).strftime("%Y-%m-%d %H:%M:%S"),
         "file_path": file_path
     }
 
@@ -106,7 +107,6 @@ def save_status(running=False, progress=0, user="", file_path=""):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
     os.replace(tmp, STATUS_PATH)
-
 
 # =========================
 # HTTP
@@ -340,29 +340,10 @@ def send_to_google(ws):
     if not google_url or not google_key:
         raise Exception("Не заданы настройки Google Sheets")
 
-    now = datetime.now()
-
-    # =========================
-    # ИНФОРМАЦИЯ В EXCEL
-    # =========================
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
 
     wb = ws.parent
-
-    if "Информация о парсинге" in wb.sheetnames:
-        info_ws = wb["Информация о парсинге"]
-        info_ws.delete_rows(1, info_ws.max_row)
-    else:
-        info_ws = wb.create_sheet("Информация о парсинге")
-
-    info_ws.append(["Параметр", "Значение"])
-    info_ws.append(["Поставщик", SUPPLIER_NAME])
-    info_ws.append(["Дата парсинга", now.strftime("%d.%m.%Y")])
-    info_ws.append(["Время парсинга", now.strftime("%H:%M:%S")])
-
-    info_ws.column_dimensions["A"].width = 25
-    info_ws.column_dimensions["B"].width = 30
-
-    wb.save(FILE_PATH)
+    ws.title = "Товары"
 
     # =========================
     # СОБИРАЕМ ТОВАРЫ
@@ -377,24 +358,48 @@ def send_to_google(ws):
         if not title:
             continue
 
-        product_sku = str(sku or url or title).strip()
+        url = str(url or "").strip()
 
-        if not product_sku:
-            continue
 
         products.append({
-            "sku": product_sku,
+            "sku": str(sku or url).strip(),
             "title": str(title or ""),
             "price": str(price or ""),
             "currency": "",
             "availability": str(status or "Неизвестно"),
-            "url": str(url or "")
+            "url": url
         })
 
     if not products:
         raise Exception("Нет товаров для отправки в Google Таблицу")
 
-    print(f"📤 Подготовлено товаров: {len(products)}")
+    total = len(products)
+
+    print(f"📤 Подготовлено товаров: {total}")
+
+    # =========================
+    # ИНФОРМАЦИЯ В EXCEL
+    # =========================
+
+    info_ws = wb.create_sheet("Информация о парсинге", 0)
+
+    info_ws.append(["Параметр", "Значение"])
+    info_ws.append(["Поставщик", SUPPLIER_NAME])
+    info_ws.append(["Дата парсинга", now.strftime("%d.%m.%Y")])
+    info_ws.append(["Время парсинга", now.strftime("%H:%M:%S")])
+    info_ws.append(["Количество товаров", total])
+
+    info_ws.column_dimensions["A"].width = 25
+    info_ws.column_dimensions["B"].width = 30
+
+    # =========================
+    # СОХРАНЕНИЕ EXCEL
+    # =========================
+
+    tmp = FILE_PATH + ".tmp"
+
+    wb.save(tmp)
+    os.replace(tmp, FILE_PATH)
 
     # =========================
     # ОТПРАВКА ЗАПРОСОВ
@@ -427,7 +432,7 @@ def send_to_google(ws):
 
     print("🚀 Начинаем загрузку в Google Таблицу...")
 
-    result = send_request({
+    send_request({
         "action": "start_upload",
         "supplier": SUPPLIER,
         "upload_id": upload_id
@@ -440,13 +445,12 @@ def send_to_google(ws):
     # =========================
 
     batch_size = 200
-    total = len(products)
 
     for start in range(0, total, batch_size):
 
         batch = products[start:start + batch_size]
 
-        result = send_request({
+        send_request({
             "action": "upload_batch",
             "supplier": SUPPLIER,
             "upload_id": upload_id,
@@ -500,7 +504,6 @@ def send_to_google(ws):
 
     print(f"✅ Excel сохранён: {filename}")
     print(f"📥 Ссылка: {upload_result.get('download_url')}")
-
 
 # =========================
 # MAIN
