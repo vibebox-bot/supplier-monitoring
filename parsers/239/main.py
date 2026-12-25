@@ -384,7 +384,6 @@ def upload_excel_to_google(products):
     info_ws.append(["Дата парсинга", date_text])
     info_ws.append(["Время парсинга", time_text])
     info_ws.append(["Количество товаров", len(products)])
-    info_ws.append(["Валюта", "Разные валюты"])
 
     info_ws.column_dimensions["A"].width = 25
     info_ws.column_dimensions["B"].width = 30
