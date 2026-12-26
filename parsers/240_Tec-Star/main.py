@@ -353,13 +353,11 @@ def parse_category(cat_url):
 # EXCEL
 # ==========================================================
 
+
 def save_excel(all_products):
     now = datetime.now(ZoneInfo("Europe/Kyiv"))
 
-    filename = (
-        f"240_Tec-Star_"
-        f"{now.strftime('%Y-%m-%d_%H-%M-%S')}.xlsx"
-    )
+    filename = os.path.basename(FILE_PATH)
 
     wb = Workbook()
 
@@ -445,7 +443,7 @@ def save_excel(all_products):
 
     print(f"📁 Excel сохранён: {FILE_PATH}")
 
-    # Отправка полного Excel в Google Drive
+    # Отправка Excel в Google Drive
     with open(FILE_PATH, "rb") as file:
         excel_base64 = base64.b64encode(
             file.read()
@@ -455,10 +453,11 @@ def save_excel(all_products):
         "action": "upload_excel",
         "supplier": SUPPLIER,
         "filename": filename,
-        "file": excel_base64
+        "file_base64": excel_base64,
+        "products_count": len(all_products)
     })
 
-    print("📤 Excel отправлен в Google Drive")
+    print("☁️ Excel успешно отправлен в Google Drive")
 
 
 # ==========================================================
