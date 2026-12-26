@@ -494,11 +494,14 @@ def send_google_request(payload):
     return result
 
 
+
 def upload_excel_to_drive(file_path, products_count):
     print("\n☁️ Загружаем Excel в Google Drive...")
 
     with open(file_path, "rb") as file:
-        encoded_file = base64.b64encode(file.read()).decode("utf-8")
+        encoded_file = base64.b64encode(
+            file.read()
+        ).decode("utf-8")
 
     filename = os.path.basename(file_path)
 
@@ -506,13 +509,14 @@ def upload_excel_to_drive(file_path, products_count):
         "action": "upload_excel",
         "supplier": SUPPLIER,
         "filename": filename,
-        "file": encoded_file,
+        "file_base64": encoded_file,
         "products_count": products_count,
     })
 
     print("✅ Excel отправлен в Google Drive.")
 
     return result
+
 
 
 def send_products_to_google(products):
