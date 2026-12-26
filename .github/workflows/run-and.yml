@@ -55,6 +55,10 @@ jobs:
           MASTERBERG_PASSWORD: ${{ secrets.MASTERBERG_PASSWORD }}
           KMT_LOGIN: ${{ secrets.KMT_LOGIN }}
           KMT_PASSWORD: ${{ secrets.KMT_PASSWORD }}
+          FABRICHNAYA_626_EMAIL: ${{ secrets.FABRICHNAYA_626_EMAIL }}
+          FABRICHNAYA_626_PASSWORD: ${{ secrets.FABRICHNAYA_626_PASSWORD }}
+          GOLD_TOP_4425_4426_EMAIL: ${{ secrets.GOLD_TOP_4425_4426_EMAIL }}
+          GOLD_TOP_4425_4426_PASSWORD: ${{ secrets.GOLD_TOP_4425_4426_PASSWORD }}
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
 
