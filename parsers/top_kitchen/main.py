@@ -202,6 +202,7 @@ def get_categories():
 # PRODUCT PARSING
 # ==========================================================
 
+
 def parse_product(url):
     soup = get_soup(url)
 
@@ -213,7 +214,7 @@ def parse_product(url):
     if h1:
         title = clean(h1.get_text())
 
-    # SKU — код товара
+    # Код товара
     sku = ""
 
     model = soup.select_one(".product-data__item.model")
@@ -222,7 +223,7 @@ def parse_product(url):
         txt = clean(model.get_text())
         sku = txt.replace("Код Товара:", "").strip()
 
-    # ARTICLE — дополнительный артикул
+    # Артикул
     article = ""
 
     art = soup.select_one(".product-data__item.sku")
@@ -230,6 +231,10 @@ def parse_product(url):
     if art:
         txt = clean(art.get_text())
         article = txt.replace("Артикул:", "").strip()
+
+    # Итоговый артикул для мониторинга:
+    # сначала настоящий артикул, если его нет — код товара
+    product_article = article or sku
 
     # Цена
     price = ""
@@ -248,7 +253,7 @@ def parse_product(url):
         status = clean(qty.get("title", ""))
 
     return {
-        "sku": sku,
+        "sku": product_article,
         "article": article,
         "title": title,
         "price": price,
