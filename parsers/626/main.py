@@ -483,17 +483,26 @@ def get_unique_products(products):
 # GOOGLE SHEETS UPLOAD
 # =====================================================
 
+
 def send_to_google(products):
 
     log("Начинаем передачу в Google Таблицу...")
 
+    # Создаём единый ID для всей загрузки
+    upload_id = str(uuid.uuid4())
+
+    log(f"ID загрузки: {upload_id}")
+
+    # Начинаем загрузку
     post_to_google({
         "action": "start_upload",
-        "supplier": SUPPLIER
+        "supplier": SUPPLIER,
+        "upload_id": upload_id
     })
 
     total = len(products)
 
+    # Передаём товары партиями
     for start in range(0, total, BATCH_SIZE):
 
         batch = products[start:start + BATCH_SIZE]
@@ -501,6 +510,7 @@ def send_to_google(products):
         post_to_google({
             "action": "upload_batch",
             "supplier": SUPPLIER,
+            "upload_id": upload_id,
             "products": batch
         })
 
@@ -508,13 +518,16 @@ def send_to_google(products):
 
         log(f"Передано: {uploaded} / {total}")
 
+    # Завершаем загрузку
     post_to_google({
         "action": "finish_upload",
         "supplier": SUPPLIER,
+        "upload_id": upload_id,
         "expected_count": total
     })
 
     log("Google Таблица обновлена!")
+
 
 
 # =====================================================
