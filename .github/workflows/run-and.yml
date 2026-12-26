@@ -59,7 +59,13 @@ jobs:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
 
         run: |
+          
+          
+
+          set +e
+
           FAILED=""
+          SUCCESS=""
 
           if [ "$SUPPLIER" = "ALL" ]; then
             mapfile -t SUPPLIERS < <(
@@ -76,9 +82,10 @@ jobs:
             exit 1
           fi
 
+          echo "Всего поставщиков в запуске: ${#SUPPLIERS[@]}"
+
           for NAME in "${SUPPLIERS[@]}"; do
             NAME=$(echo "$NAME" | xargs)
-
             [ -z "$NAME" ] && continue
 
             if [ ! -f "parsers/$NAME/run.py" ]; then
@@ -87,24 +94,47 @@ jobs:
               continue
             fi
 
+            echo ""
             echo "=================================="
             echo "Запуск парсера: $NAME"
+            echo "Время начала: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
             echo "=================================="
 
-            if python -u "parsers/$NAME/run.py" github; then
+            START=$(date +%s)
+
+            python -u "parsers/$NAME/run.py" github
+            CODE=$?
+
+            END=$(date +%s)
+            DURATION=$((END - START))
+
+            echo "=================================="
+            echo "Поставщик: $NAME"
+            echo "Код завершения: $CODE"
+            echo "Длительность: ${DURATION} сек."
+            echo "Время завершения: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            echo "=================================="
+
+            if [ "$CODE" -eq 0 ]; then
               echo "Успешно: $NAME"
+              SUCCESS="$SUCCESS $NAME"
             else
-              echo "Ошибка парсера: $NAME"
+              echo "Ошибка парсера: $NAME (код $CODE)"
               FAILED="$FAILED $NAME"
             fi
           done
 
+          echo ""
+          echo "========== ИТОГ ЗАПУСКА =========="
+          echo "Успешные:$SUCCESS"
+          echo "Неуспешные:$FAILED"
+          echo "================================="
+
           if [ -n "$FAILED" ]; then
-            echo "Не удалось выполнить:$FAILED"
             exit 1
           fi
 
-          echo "Все выбранные парсеры завершили работу."
+          echo "Все выбранные парсеры завершили работу."      
 
       - name: Save Excel results
         if: always()
