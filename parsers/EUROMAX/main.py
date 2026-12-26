@@ -192,6 +192,7 @@ def send_to_google(products):
     print("Google Таблица обновлена!")
 
 
+
 def upload_excel(all_products):
     now = datetime.now(ZoneInfo("Europe/Kyiv"))
     timestamp = now.strftime("%Y-%m-%d_%H-%M-%S")
@@ -280,10 +281,12 @@ def upload_excel(all_products):
         "action": "upload_excel",
         "supplier": SUPPLIER,
         "filename": filename,
-        "file": excel_base64
+        "file_base64": excel_base64,
+        "products_count": len(all_products)
     })
 
-    print("📤 Excel отправлен в Google Drive")
+    print("📤 Excel успешно отправлен в Google Drive")
+
 
 
 def main():
