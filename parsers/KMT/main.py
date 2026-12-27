@@ -693,7 +693,7 @@ def run_parser():
         save_excel(products)
 
         # Затем Google Drive
-        upload_excel_to_drive()
+        upload_excel_to_drive(len(products))
 
         # Затем Google Sheets
         send_to_google(products)
