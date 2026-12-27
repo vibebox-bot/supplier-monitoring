@@ -535,7 +535,8 @@ def save_excel(items):
 # ==========================================================
 
 
-def upload_excel_to_drive():
+
+def upload_excel_to_drive(products_count):
     with open(FILE_PATH, "rb") as f:
         encoded_file = base64.b64encode(
             f.read()
@@ -546,7 +547,7 @@ def upload_excel_to_drive():
         "supplier": SUPPLIER,
         "filename": os.path.basename(FILE_PATH),
         "file_base64": encoded_file,
-        "products_count": len(products_for_excel)
+        "products_count": products_count
     })
 
     print("☁️ Excel загружен в Google Drive")
