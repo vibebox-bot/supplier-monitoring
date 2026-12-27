@@ -10,6 +10,9 @@ on:
         type: string
         default: ALL
 
+permissions:
+  contents: read
+
 jobs:
   run-parser:
     runs-on: ubuntu-latest
