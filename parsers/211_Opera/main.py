@@ -423,30 +423,8 @@ def parse_products(offers):
         # НАЛИЧИЕ
         # ---------------------------------
 
-        quantity = ""
-
-        if quantity_raw:
-
-            try:
-                quantity = int(
-                    float(quantity_raw.replace(",", "."))
-                )
-
-            except (ValueError, TypeError):
-                quantity = ""
-
-        if (
-            available == "true"
-            and in_stock == "true"
-        ):
-
-            if quantity != "":
-                availability = (
-                    f"В наличии ({quantity} шт.)"
-                )
-            else:
-                availability = "В наличии"
-
+        if available == "true" and in_stock == "true":
+            availability = "В наличии"
         else:
             availability = "Нет в наличии"
 
