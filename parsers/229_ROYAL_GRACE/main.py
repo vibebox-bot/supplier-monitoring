@@ -395,7 +395,7 @@ def main():
             error
         )
 
-    send_to_google(all_products)
+    send_to_google(unique_products)
 
     print(
         "Харьковская 229 — ROYAL GRACE: "
