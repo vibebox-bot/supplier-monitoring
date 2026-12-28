@@ -15,10 +15,10 @@ from openpyxl.styles import Font, Alignment
 
 SUPPLIER = "229_ROYAL_GRACE"
 
-PRICE_URL = (
-    "https://royalgrace.com.ua/content/export/wholesale/"
-    "royalgrace.com.ua_1679091c5a880faf6fb5e6087eb1b2dc.xlsx"
-)
+PRICE_URL = os.environ.get("ROYAL_GRACE_FEED_URL")
+
+if not PRICE_URL:
+    raise RuntimeError("Не задан ROYAL_GRACE_FEED_URL")
 
 BATCH_SIZE = 200
 
