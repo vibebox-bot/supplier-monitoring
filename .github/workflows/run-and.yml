@@ -64,6 +64,7 @@ jobs:
           GOLD_TOP_4425_4426_PASSWORD: ${{ secrets.GOLD_TOP_4425_4426_PASSWORD }}
           MOBIMAG_FEED_URL: ${{ secrets.MOBIMAG_FEED_URL }}
           ROYAL_GRACE_FEED_URL: ${{ secrets.ROYAL_GRACE_FEED_URL }}
+          KARAMAN_FEED_URL: ${{ secrets.KARAMAN_FEED_URL }}
           GOOGLE_SCRIPT_URL: ${{ secrets.GOOGLE_SCRIPT_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
 
