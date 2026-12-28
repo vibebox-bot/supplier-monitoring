@@ -92,6 +92,7 @@ def normalize_availability(value):
 
 
 
+
 def get_products():
     print("Загружаем прайс ROYAL GRACE...")
 
@@ -153,7 +154,7 @@ def get_products():
                 "Не найдены колонки: " + ", ".join(missing)
             )
 
-        products = []
+        all_products = []
 
         for row in ws.iter_rows(
             min_row=2,
@@ -178,7 +179,7 @@ def get_products():
 
             url = clean_value(row[headers_map["Ссылка"]])
 
-            products.append({
+            all_products.append({
                 "sku": sku,
                 "title": title,
                 "price": price if price is not None else "",
@@ -187,15 +188,26 @@ def get_products():
                 "url": url
             })
 
-        if not products:
+        if not all_products:
             raise RuntimeError("Прайс ROYAL GRACE пуст!")
 
-        print("Всего строк товаров:", len(products))
-        print("Уникальных товаров по URL:", len(set(
-            product["url"] for product in products
-        )))
+        unique_products = []
+        seen_urls = set()
 
-        return products, products
+        for product in all_products:
+            url = product["url"]
+
+            if not url or url in seen_urls:
+                continue
+
+            seen_urls.add(url)
+            unique_products.append(product)
+
+        print("Всего строк товаров:", len(all_products))
+        print("Уникальных товаров по URL:", len(unique_products))
+        print("Повторных или пустых URL:", len(all_products) - len(unique_products))
+
+        return all_products, unique_products
 
     finally:
         wb.close()
