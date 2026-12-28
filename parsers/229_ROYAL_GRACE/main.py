@@ -91,114 +91,67 @@ def normalize_availability(value):
     return clean_value(value)
 
 
+
 def get_products():
     print("Загружаем прайс ROYAL GRACE...")
 
     headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/131.0.0.0 Safari/537.36"
-        ),
-        "Accept": (
-            "application/vnd.openxmlformats-officedocument."
-            "spreadsheetml.sheet,application/octet-stream,*/*"
-        ),
-        "Referer": "https://royalgrace.com.ua/",
+        "User-Agent": "Mozilla/5.0",
         "Cache-Control": "no-cache, no-store",
         "Pragma": "no-cache"
     }
 
-    try:
-        response = requests.get(
-            PRICE_URL,
-            headers=headers,
-            timeout=180
-        )
+    response = requests.get(
+        PRICE_URL,
+        headers=headers,
+        timeout=180
+    )
 
-        print("HTTP статус прайса:", response.status_code)
-        print(
-            "Content-Type:",
-            response.headers.get("Content-Type", "")
-        )
-        print(
-            "Размер файла:",
-            len(response.content),
-            "байт"
-        )
+    print("HTTP статус прайса:", response.status_code)
+    print("Content-Type:", response.headers.get("Content-Type", ""))
+    print("Размер файла:", len(response.content), "байт")
 
-        response.raise_for_status()
-
-    except requests.RequestException as error:
-        raise RuntimeError(
-            f"Не удалось загрузить прайс ROYAL GRACE: {error}"
-        ) from error
+    response.raise_for_status()
 
     if not response.content.startswith(b"PK"):
-        preview = response.text[:500].replace("\n", " ").strip()
+        raise RuntimeError("Сервер вернул не XLSX-файл!")
 
-        raise RuntimeError(
-            "ROYAL GRACE вернул не XLSX-файл.\n"
-            f"Content-Type: {response.headers.get('Content-Type', '')}\n"
-            f"Ответ сервера: {preview}"
-        )
-
-    try:
-        wb = load_workbook(
-            BytesIO(response.content),
-            read_only=True,
-            data_only=True
-        )
-
-    except Exception as error:
-        raise RuntimeError(
-            f"Не удалось прочитать Excel ROYAL GRACE: {error}"
-        ) from error
+    wb = load_workbook(
+        BytesIO(response.content),
+        read_only=True,
+        data_only=True
+    )
 
     try:
-        ws = None
-        headers_map = None
+        ws = wb.active
 
-        required_columns = {
+        header_row = next(
+            ws.iter_rows(min_row=1, max_row=1, values_only=True)
+        )
+
+        headers_map = {
+            clean_value(value): index
+            for index, value in enumerate(header_row)
+            if value is not None
+        }
+
+        required_columns = [
             "Артикул",
             "Название (UA)",
             "Цена",
             "Наличие",
             "Ссылка"
-        }
+        ]
 
-        for sheet in wb.worksheets:
-            first_row = next(
-                sheet.iter_rows(
-                    min_row=1,
-                    max_row=1,
-                    values_only=True
-                ),
-                None
-            )
+        missing = [
+            column for column in required_columns
+            if column not in headers_map
+        ]
 
-            if not first_row:
-                continue
-
-            current_headers = {
-                clean_value(value): index
-                for index, value in enumerate(first_row)
-                if value is not None
-            }
-
-            if required_columns.issubset(current_headers):
-                ws = sheet
-                headers_map = current_headers
-                break
-
-        if ws is None:
+        if missing:
             raise RuntimeError(
-                "В прайсе ROYAL GRACE не найден лист "
-                "с необходимыми колонками: "
-                + ", ".join(sorted(required_columns))
+                "Не найдены колонки: " + ", ".join(missing)
             )
-
-        print("Лист с товарами:", ws.title)
 
         products = []
 
@@ -206,92 +159,47 @@ def get_products():
             min_row=2,
             values_only=True
         ):
-            sku = clean_value(
-                row[headers_map["Артикул"]]
-            )
+            if not any(value is not None for value in row):
+                continue
 
-            title = clean_value(
-                row[headers_map["Название (UA)"]]
-            )
-
-            price_raw = row[headers_map["Цена"]]
+            sku = clean_value(row[headers_map["Артикул"]])
+            title = clean_value(row[headers_map["Название (UA)"]])
+            price = parse_price(row[headers_map["Цена"]])
 
             currency = (
                 clean_value(row[headers_map["Валюта"]])
                 if "Валюта" in headers_map
-                else ""
+                else "UAH"
             )
-
-            availability_raw = row[
-                headers_map["Наличие"]
-            ]
-
-            url = clean_value(
-                row[headers_map["Ссылка"]]
-            )
-
-            if not sku or not title or not url:
-                continue
-
-            price = parse_price(price_raw)
-
-            if price is None:
-                continue
-
-            if not url.startswith(("http://", "https://")):
-                continue
-
-            if not currency:
-                currency = "UAH"
 
             availability = normalize_availability(
-                availability_raw
+                row[headers_map["Наличие"]]
             )
+
+            url = clean_value(row[headers_map["Ссылка"]])
 
             products.append({
                 "sku": sku,
                 "title": title,
-                "price": price,
+                "price": price if price is not None else "",
                 "currency": currency,
                 "availability": availability,
                 "url": url
             })
 
         if not products:
-            raise RuntimeError(
-                "Не удалось получить товары из прайса ROYAL GRACE! "
-                "Передача пустого списка запрещена."
-            )
+            raise RuntimeError("Прайс ROYAL GRACE пуст!")
 
-        print(
-            "Всего подготовлено товаров:",
-            len(products)
-        )
+        print("Всего строк товаров:", len(products))
+        print("Уникальных товаров по URL:", len(set(
+            product["url"] for product in products
+        )))
 
-        unique_products = []
-        seen_urls = set()
-
-        for product in products:
-            url = product["url"]
-
-            if url not in seen_urls:
-                seen_urls.add(url)
-                unique_products.append(product)
-
-        print(
-            "Уникальных товаров для Google:",
-            len(unique_products)
-        )
-
-        print(
-            "Повторяющихся URL:",
-            len(products) - len(unique_products)
-        )
-
-        return products, unique_products
+        return products, products
 
     finally:
         wb.close()
+
 
 
 def post_to_google(payload):
