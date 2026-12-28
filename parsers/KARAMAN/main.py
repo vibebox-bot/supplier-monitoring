@@ -23,7 +23,11 @@ SUPPLIER = "KARAMAN"
 
 BASE = "https://karaman.com.ua"
 LOGIN_URL = BASE + "/index.php?route=account/login"
-FEED_URL = BASE + "/index.php?route=extension/feed/unixml/xsl_usd"
+
+FEED_URL = os.getenv("KARAMAN_FEED_URL", "").strip()
+
+if not FEED_URL:
+    raise RuntimeError("Не задан KARAMAN_FEED_URL")
 
 EMAIL = os.getenv("KARAMAN_EMAIL", "").strip()
 PASSWORD = os.getenv("KARAMAN_PASSWORD", "").strip()
