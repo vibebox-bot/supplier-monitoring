@@ -15,23 +15,44 @@ OUTPUT_DIR = os.path.abspath("output/EUROMAX")
 FILE_PATH = os.path.join(OUTPUT_DIR, "EUROMAX_LIVE.xlsx")
 
 
-
 def get_products():
     print("Загружаем прайс EUROMAX...")
+
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "ru-RU,ru;q=0.9,uk-UA;q=0.8,uk;q=0.7,en-US;q=0.6,en;q=0.5",
+        "Referer": "https://euromax.od.ua/",
+        "Origin": "https://euromax.od.ua",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+        "Connection": "keep-alive"
+    }
 
     try:
         response = requests.get(
             PRICE_URL,
-            headers={
-                "User-Agent": "Mozilla/5.0",
-                "Accept": "application/json, text/plain, */*",
-                "Cache-Control": "no-cache"
-            },
+            headers=headers,
             timeout=180
         )
 
         print("HTTP статус прайса:", response.status_code)
         print("Content-Type:", response.headers.get("Content-Type", ""))
+
+        if response.status_code == 403:
+            preview = response.text[:1000].replace("\n", " ").strip()
+
+            raise RuntimeError(
+                "EUROMAX заблокировал запрос (HTTP 403).\n"
+                f"Content-Type: {response.headers.get('Content-Type', '')}\n"
+                f"Ответ сервера: {preview}\n"
+                "Возможная причина — ограничение доступа по IP "
+                "или защита сайта."
+            )
 
         response.raise_for_status()
 
@@ -129,7 +150,6 @@ def get_products():
     return products, unique_products
 
 
-
 def post_to_google(payload):
     script_url = os.environ.get("GOOGLE_SCRIPT_URL")
     api_key = os.environ.get("GOOGLE_API_KEY")
@@ -190,7 +210,6 @@ def send_to_google(products):
     })
 
     print("Google Таблица обновлена!")
-
 
 
 def upload_excel(all_products):
@@ -288,7 +307,6 @@ def upload_excel(all_products):
     print("📤 Excel успешно отправлен в Google Drive")
 
 
-
 def main():
     print("EUROMAX: запуск парсера")
 
@@ -300,7 +318,6 @@ def main():
         print("Предупреждение: Excel не загружен:", error)
 
     send_to_google(unique_products)
-    
 
     print("EUROMAX: проверка завершена успешно!")
 
