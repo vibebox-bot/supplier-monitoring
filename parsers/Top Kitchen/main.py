@@ -186,6 +186,9 @@ def post_to_google(payload):
 
     return result
 
+def clean(text):
+    return re.sub(r"\s+", " ", text).strip() if text else ""
+
 
 # ==========================================================
 # CATEGORIES
