@@ -22,7 +22,7 @@ from openpyxl.styles import Font, Alignment
 SUPPLIER = "Top Kitchen"
 USER = sys.argv[1] if len(sys.argv) > 1 else "-"
 
-BASE = "http://www.top-kitchen.com.ua"
+BASE = "https://www.top-kitchen.com.ua"
 BATCH_SIZE = 200
 
 # CATEGORY_LIMIT = 1
@@ -109,24 +109,48 @@ def save_status(running=False, progress=0, user="", file_path=""):
 # ==========================================================
 
 def get_soup(url):
-    for _ in range(3):
+    for attempt in range(1, 4):
         try:
-            response = session.get(url, timeout=30)
+            response = session.get(
+                url,
+                timeout=30,
+                allow_redirects=True
+            )
+
+            if url.rstrip("/") == BASE.rstrip("/"):
+                print("\n========== ДИАГНОСТИКА TOP KITCHEN ==========")
+                print("Запрошенный URL:", url)
+                print("Итоговый URL:", response.url)
+                print("HTTP статус:", response.status_code)
+                print("Content-Type:", response.headers.get("Content-Type"))
+                print("Размер HTML:", len(response.text))
+                print(
+                    "Есть category-module:",
+                    "category-module" in response.text
+                )
+                print("Начало HTML:", response.text[:500])
+                print("============================================\n")
 
             if response.status_code == 200:
-                return BeautifulSoup(response.text, "html.parser")
+                return BeautifulSoup(
+                    response.text,
+                    "html.parser"
+                )
 
-        except requests.RequestException:
-            pass
+            print(
+                f"⚠️ HTTP {response.status_code}: "
+                f"{url} (попытка {attempt}/3)"
+            )
 
-        time.sleep(1)
+        except requests.RequestException as error:
+            print(
+                f"⚠️ Ошибка запроса "
+                f"(попытка {attempt}/3): {error}"
+            )
+
+        time.sleep(2)
 
     return BeautifulSoup("", "html.parser")
-
-
-def clean(text):
-    return re.sub(r"\s+", " ", text).strip() if text else ""
-
 
 # ==========================================================
 # GOOGLE APPS SCRIPT
