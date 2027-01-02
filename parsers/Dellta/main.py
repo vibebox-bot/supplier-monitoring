@@ -37,6 +37,7 @@ print("🔥 Dellta parser — загрузка готового прайса")
 BASE = "https://b2b.delltalife.com"
 
 LOGIN_URL = BASE + "/themes/default/ajax/login.php"
+CABINET_URL = BASE + "/cabinet/"
 PRICELIST_URL = BASE + "/themes/default/ajax/pricelist.php"
 
 OUTPUT_DIR = os.path.abspath("output/Dellta")
@@ -227,24 +228,44 @@ def send_to_google(ws, wb):
         f"{uuid.uuid4().hex[:8]}"
     )
 
+    # Имя Excel на Google Drive — с датой и временем,
+    # как у парсера 205_AND.
+
+    drive_filename = (
+        f"Dellta_{now_kyiv.strftime('%d-%m-%Y_%H-%M-%S')}.xlsx"
+    )
+
     products = []
 
-    for row in ws.iter_rows(min_row=2, values_only=True):
+    for row_number, row in enumerate(
+        ws.iter_rows(min_row=2, values_only=True),
+        start=1
+    ):
 
         sku, title, price, currency, status, url = row
 
-        product_sku = str(sku or url or title or "").strip()
+        sku = str(sku or "").strip()
+        title = str(title or "").strip()
+        url = str(url or "").strip()
 
-        if not product_sku:
-            continue
+        # Пустой артикул не является причиной пропуска.
+        # Если нет артикула, используем ссылку или название.
+        # Если отсутствуют и они, создаём технический ID строки.
+
+        product_sku = (
+            sku
+            or url
+            or title
+            or f"DELLTA_ROW_{row_number}"
+        )
 
         products.append({
             "sku": product_sku,
-            "title": str(title or ""),
+            "title": title,
             "price": str(price or ""),
             "currency": str(currency or "USD"),
             "availability": str(status or "Неизвестно"),
-            "url": str(url or "")
+            "url": url
         })
 
     total = len(products)
@@ -261,8 +282,9 @@ def send_to_google(ws, wb):
     wb.save(tmp)
     os.replace(tmp, FILE_PATH)
 
-    print(f"📁 Excel сохранён: {FILE_PATH}")
+    print(f"📁 Локальный Excel: {FILE_PATH}")
     print(f"📦 Подготовлено товаров: {total}")
+    print(f"📄 Файл для Google Drive: {drive_filename}")
 
     # Начало загрузки
 
@@ -316,7 +338,7 @@ def send_to_google(ws, wb):
     send_google_request({
         "action": "upload_excel",
         "supplier": SUPPLIER,
-        "filename": "Dellta_LIVE.xlsx",
+        "filename": drive_filename,
         "products_count": total,
         "file_base64": file_base64
     })
@@ -429,8 +451,7 @@ def download_pricelist():
     response = session.get(
         PRICELIST_URL,
         headers={
-            "Referer": CABINET_URL if "CABINET_URL" in globals()
-            else BASE + "/",
+            "Referer": CABINET_URL,
             "Accept": (
                 "application/vnd.openxmlformats-officedocument."
                 "spreadsheetml.sheet,application/octet-stream,*/*"
@@ -539,7 +560,7 @@ def read_pricelist(file_content):
     print(f"✅ Заголовки найдены в строке {header_row}")
 
     products = []
-    seen = set()
+    source_rows = 0
 
     for row in source_ws.iter_rows(
         min_row=header_row + 1,
@@ -559,8 +580,10 @@ def read_pricelist(file_content):
             # используем её адрес.
 
             if header == "Посилання":
-                if cell.hyperlink and cell.hyperlink.target:
-                    return cell.hyperlink.target
+                hyperlink = getattr(cell, "hyperlink", None)
+
+                if hyperlink and hyperlink.target:
+                    return hyperlink.target
 
             return cell.value
 
@@ -568,27 +591,24 @@ def read_pricelist(file_content):
         title = cell_text(get_value("Найменування"))
         status = cell_text(get_value("Наявність"))
 
+        # Берём именно персональную цену в долларах.
         price = price_text(get_value("Ваша ціна, $"))
 
         url = absolute_url(
             cell_text(get_value("Посилання"))
         )
 
-        # Пустые строки Excel пропускаем
+        # Полностью пустые строки Excel пропускаем.
+        # Пустой артикул, напротив, не является причиной пропуска.
 
         if not any((sku, title, price, status, url)):
             continue
 
-        # Дедупликация только по ссылке.
-        # Одинаковые артикулы с разными URL сохраняются.
+        source_rows += 1
 
-        key = url.strip().lower()
-
-        if key:
-            if key in seen:
-                continue
-
-            seen.add(key)
+        # Никакой дедупликации:
+        # каждая непустая товарная строка сохраняется,
+        # даже если артикул или ссылка повторяются.
 
         products.append([
             sku,
@@ -606,7 +626,8 @@ def read_pricelist(file_content):
             "В прайсе Dellta не найдено ни одного товара."
         )
 
-    print(f"📦 Товаров прочитано: {len(products)}")
+    print(f"📦 Непустых строк товаров прочитано: {source_rows}")
+    print(f"📦 Товаров подготовлено: {len(products)}")
 
     return products
 
@@ -755,7 +776,7 @@ def run_parser():
         print("✅ DELLTA: ГОТОВО")
         print(f"📦 Всего товаров: {total_products}")
         print("💵 Валюта: USD")
-        print(f"📁 Файл: {FILE_PATH}")
+        print(f"📁 Локальный файл: {FILE_PATH}")
         print("=" * 45)
 
     except Exception as e:
