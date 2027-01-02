@@ -299,8 +299,8 @@ def get_soup(url):
 
             if response.status_code in (403, 503):
                 raise RuntimeError(
-                    f"Dellta вернул HTTP {response.status_code}. "
-                    "Возможно, доступ временно ограничен."
+                    f"Dellta вернул HTTP {response.status_code} "
+                    f"при запросе URL: {url}"
                 )
 
             response.raise_for_status()
