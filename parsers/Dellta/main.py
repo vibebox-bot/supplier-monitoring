@@ -482,7 +482,7 @@ def read_pricelist(file_content):
     try:
         source_wb = load_workbook(
             BytesIO(file_content),
-            read_only=True,
+            read_only=False,
             data_only=True
         )
     except Exception as e:
