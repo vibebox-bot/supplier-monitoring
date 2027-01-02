@@ -8,17 +8,20 @@ import uuid
 import base64
 import requests
 
+from io import BytesIO
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
+from decimal import Decimal, InvalidOperation
+
 from bs4 import BeautifulSoup
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, Alignment
 
 
-# =========================
+# ==========================================================
 # НАСТРОЙКИ
-# =========================
+# ==========================================================
 
 EMAIL = os.getenv("DELLTA_EMAIL", "")
 PASSWORD = os.getenv("DELLTA_PASSWORD", "")
@@ -27,18 +30,14 @@ GOOGLE_SCRIPT_URL = os.getenv("GOOGLE_SCRIPT_URL", "")
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "")
 
 SUPPLIER = "Dellta"
-
 USER = sys.argv[1] if len(sys.argv) > 1 else "-"
 
-print("🔥 Dellta parser")
+print("🔥 Dellta parser — загрузка готового прайса")
 
 BASE = "https://b2b.delltalife.com"
 
 LOGIN_URL = BASE + "/themes/default/ajax/login.php"
-CABINET_URL = BASE + "/cabinet/"
-
-CATEGORY_LIMIT = None
-# CATEGORY_LIMIT = 1
+PRICELIST_URL = BASE + "/themes/default/ajax/pricelist.php"
 
 OUTPUT_DIR = os.path.abspath("output/Dellta")
 FILE_PATH = os.path.join(OUTPUT_DIR, "Dellta_LIVE.xlsx")
@@ -60,9 +59,9 @@ session = requests.Session()
 session.headers.update(HEADERS)
 
 
-# =========================
+# ==========================================================
 # LOCK
-# =========================
+# ==========================================================
 
 def is_locked():
 
@@ -94,9 +93,9 @@ def set_lock(state):
             os.remove(LOCK_FILE)
 
 
-# =========================
+# ==========================================================
 # STATUS
-# =========================
+# ==========================================================
 
 def save_status(running=False, progress=0, user="", file_path=""):
 
@@ -106,7 +105,9 @@ def save_status(running=False, progress=0, user="", file_path=""):
         "running": running,
         "progress": progress,
         "user": user,
-        "time": datetime.now(ZoneInfo("Europe/Kyiv")).strftime("%Y-%m-%d %H:%M:%S"),
+        "time": datetime.now(
+            ZoneInfo("Europe/Kyiv")
+        ).strftime("%Y-%m-%d %H:%M:%S"),
         "file_path": file_path
     }
 
@@ -118,16 +119,16 @@ def save_status(running=False, progress=0, user="", file_path=""):
     os.replace(tmp, STATUS_PATH)
 
 
-# =========================
+# ==========================================================
 # HELPERS
-# =========================
+# ==========================================================
 
 def clean(value):
 
-    if not value:
+    if value is None:
         return ""
 
-    return re.sub(r"\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", str(value)).strip()
 
 
 def absolute_url(url):
@@ -135,12 +136,51 @@ def absolute_url(url):
     if not url:
         return ""
 
-    return urljoin(BASE + "/", url.strip())
+    return urljoin(BASE + "/", str(url).strip())
 
 
-# =========================
+def cell_text(value):
+
+    if value is None:
+        return ""
+
+    if isinstance(value, bool):
+        return str(value)
+
+    if isinstance(value, int):
+        return str(value)
+
+    if isinstance(value, float):
+        if value.is_integer():
+            return str(int(value))
+
+        return str(value)
+
+    return clean(value)
+
+
+def price_text(value):
+
+    if value is None:
+        return ""
+
+    if isinstance(value, (int, float, Decimal)):
+        try:
+            return format(Decimal(str(value)), ".2f")
+        except (InvalidOperation, ValueError):
+            return str(value)
+
+    return clean(value)
+
+
+def normalize_header(value):
+
+    return clean(value).lower().replace("\u00a0", " ")
+
+
+# ==========================================================
 # GOOGLE SHEETS
-# =========================
+# ==========================================================
 
 def send_google_request(payload):
 
@@ -169,8 +209,7 @@ def send_google_request(payload):
 
     if not result.get("success"):
         raise RuntimeError(
-            "Ошибка Google Apps Script: "
-            + str(result)
+            "Ошибка Google Apps Script: " + str(result)
         )
 
     return result
@@ -178,18 +217,21 @@ def send_google_request(payload):
 
 def send_to_google(ws, wb):
 
-
-    
     print("\n☁️ Dellta: отправка товаров в Google Sheets")
 
     now_kyiv = datetime.now(ZoneInfo("Europe/Kyiv"))
-    upload_id = f"{SUPPLIER}_{now_kyiv.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"
-    
+
+    upload_id = (
+        f"{SUPPLIER}_"
+        f"{now_kyiv.strftime('%Y%m%d_%H%M%S')}_"
+        f"{uuid.uuid4().hex[:8]}"
+    )
+
     products = []
 
     for row in ws.iter_rows(min_row=2, values_only=True):
 
-        sku, title, price, status, url = row
+        sku, title, price, currency, status, url = row
 
         product_sku = str(sku or url or title or "").strip()
 
@@ -200,7 +242,7 @@ def send_to_google(ws, wb):
             "sku": product_sku,
             "title": str(title or ""),
             "price": str(price or ""),
-            "currency": "",
+            "currency": str(currency or "USD"),
             "availability": str(status or "Неизвестно"),
             "url": str(url or "")
         })
@@ -208,9 +250,10 @@ def send_to_google(ws, wb):
     total = len(products)
 
     if total == 0:
-        raise RuntimeError("Нет товаров для отправки в Google Sheets")
-        
-    # Сохраняем Excel только если товары найдены
+        raise RuntimeError(
+            "Нет товаров для отправки в Google Sheets"
+        )
+
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     tmp = FILE_PATH + ".tmp"
@@ -219,12 +262,10 @@ def send_to_google(ws, wb):
     os.replace(tmp, FILE_PATH)
 
     print(f"📁 Excel сохранён: {FILE_PATH}")
-
-
-    
     print(f"📦 Подготовлено товаров: {total}")
 
     # Начало загрузки
+
     send_google_request({
         "action": "start_upload",
         "supplier": SUPPLIER,
@@ -234,6 +275,7 @@ def send_to_google(ws, wb):
     print("✅ Загрузка начата")
 
     # Отправка партиями
+
     for start in range(0, total, BATCH_SIZE):
 
         batch = products[start:start + BATCH_SIZE]
@@ -247,13 +289,12 @@ def send_to_google(ws, wb):
 
         uploaded = min(start + len(batch), total)
 
-        print(
-            f"📤 Отправлено: {uploaded}/{total}"
-        )
+        print(f"📤 Отправлено: {uploaded}/{total}")
 
         time.sleep(0.3)
 
     # Завершение загрузки
+
     send_google_request({
         "action": "finish_upload",
         "supplier": SUPPLIER,
@@ -264,10 +305,13 @@ def send_to_google(ws, wb):
     print("✅ Товары переданы в Google Sheets")
 
     # Отправка Excel на Google Drive
+
     print("📁 Отправляем Excel на Google Drive")
 
     with open(FILE_PATH, "rb") as f:
-        file_base64 = base64.b64encode(f.read()).decode("utf-8")
+        file_base64 = base64.b64encode(
+            f.read()
+        ).decode("utf-8")
 
     send_google_request({
         "action": "upload_excel",
@@ -280,57 +324,16 @@ def send_to_google(ws, wb):
     print("✅ Excel отправлен на Google Drive")
 
 
-# =========================
-# HTTP
-# =========================
-
-def get_soup(url):
-
-    for attempt in range(3):
-
-        try:
-
-            response = session.get(url, timeout=40)
-
-            if response.status_code == 429:
-                raise RuntimeError(
-                    "Dellta вернул HTTP 429. Остановка парсера."
-                )
-
-            if response.status_code in (403, 503):
-                raise RuntimeError(
-                    f"Dellta вернул HTTP {response.status_code} "
-                    f"при запросе URL: {url}"
-                )
-
-            response.raise_for_status()
-
-            return BeautifulSoup(response.text, "html.parser")
-
-        except RuntimeError:
-            raise
-
-        except requests.RequestException as e:
-
-            print(
-                f"⚠ Ошибка загрузки ({attempt + 1}/3): "
-                f"{url} — {e}"
-            )
-
-            time.sleep(2)
-
-    raise RuntimeError(f"Не удалось загрузить страницу: {url}")
-
-
-# =========================
+# ==========================================================
 # LOGIN
-# =========================
+# ==========================================================
 
 def login():
 
     if not EMAIL or not PASSWORD:
         raise RuntimeError(
-            "Не заданы DELLTA_EMAIL или DELLTA_PASSWORD в GitHub Secrets"
+            "Не заданы DELLTA_EMAIL или DELLTA_PASSWORD "
+            "в GitHub Secrets"
         )
 
     print("🔐 Dellta: открываем главную страницу")
@@ -343,7 +346,10 @@ def login():
     login_button = soup.select_one('a[href="#modalEnter"]')
 
     if not login_button:
-        raise RuntimeError("Кнопка «Увійти» не найдена")
+        raise RuntimeError(
+            "Кнопка «Увійти» не найдена. "
+            "Возможно, сайт изменил страницу авторизации."
+        )
 
     print("✅ Кнопка «Увійти» найдена")
 
@@ -385,7 +391,7 @@ def login():
 
     response.raise_for_status()
 
-    print("🔎 Проверяем вход")
+    print("🔎 Проверяем авторизацию")
 
     check = session.get(
         BASE + "/aerogrili/",
@@ -406,253 +412,270 @@ def login():
     if not price:
         raise RuntimeError(
             "Дилерская цена не найдена. "
-            "Авторизация пока не подтверждена."
+            "Авторизация не подтверждена."
         )
 
     print("✅ LOGIN OK")
 
 
-# =========================
-# CATEGORIES
-# =========================
+# ==========================================================
+# DOWNLOAD PRICELIST
+# ==========================================================
 
-def get_categories():
+def download_pricelist():
 
-    print("📂 Получаем категории Dellta...")
+    print("\n📥 Dellta: скачиваем готовый прайс")
 
-    soup = get_soup(BASE)
+    response = session.get(
+        PRICELIST_URL,
+        headers={
+            "Referer": CABINET_URL if "CABINET_URL" in globals()
+            else BASE + "/",
+            "Accept": (
+                "application/vnd.openxmlformats-officedocument."
+                "spreadsheetml.sheet,application/octet-stream,*/*"
+            )
+        },
+        timeout=180,
+        allow_redirects=True
+    )
 
-    menu = soup.select_one("ul.dl-cats.firstUl")
-
-    if not menu:
+    if response.status_code in (403, 429, 503):
         raise RuntimeError(
-            "Не найдено меню ul.dl-cats.firstUl"
+            f"Dellta вернул HTTP {response.status_code} "
+            "при скачивании прайса."
         )
 
-    categories = []
+    response.raise_for_status()
+
+    content = response.content
+
+    # XLSX — это ZIP-контейнер, начинается с PK
+
+    if not content.startswith(b"PK"):
+        preview = response.text[:300] if content else ""
+
+        raise RuntimeError(
+            "Вместо Excel Dellta вернул другую страницу. "
+            "Возможно, сессия авторизации истекла или сайт "
+            "изменил способ скачивания.\n"
+            f"Конечный URL: {response.url}\n"
+            f"Ответ сервера: {preview}"
+        )
+
+    print(
+        f"✅ Прайс скачан: "
+        f"{len(content) / 1024 / 1024:.2f} МБ"
+    )
+
+    return content
+
+
+# ==========================================================
+# READ PRICELIST
+# ==========================================================
+
+def read_pricelist(file_content):
+
+    print("\n📊 Читаем Excel-прайс Dellta")
+
+    try:
+        source_wb = load_workbook(
+            BytesIO(file_content),
+            read_only=True,
+            data_only=True
+        )
+    except Exception as e:
+        raise RuntimeError(
+            f"Не удалось открыть Excel-прайс Dellta: {e}"
+        )
+
+    required_headers = {
+        "Код": None,
+        "Найменування": None,
+        "Наявність": None,
+        "Ваша ціна, $": None,
+        "Посилання": None
+    }
+
+    source_ws = source_wb.active
+    header_row = None
+
+    # Ищем строку заголовков в первых 30 строках
+
+    for row_number, row in enumerate(
+        source_ws.iter_rows(min_row=1, max_row=30, values_only=True),
+        start=1
+    ):
+
+        normalized = {
+            normalize_header(value): index
+            for index, value in enumerate(row)
+            if value is not None
+        }
+
+        found = {}
+
+        for header in required_headers:
+            key = normalize_header(header)
+
+            if key in normalized:
+                found[header] = normalized[key]
+
+        if len(found) == len(required_headers):
+            required_headers = found
+            header_row = row_number
+            break
+
+    if header_row is None:
+        source_wb.close()
+
+        raise RuntimeError(
+            "Не найдены необходимые колонки в прайсе Dellta. "
+            "Ожидаются: Код, Найменування, Наявність, "
+            "Ваша ціна, $, Посилання."
+        )
+
+    print(f"✅ Заголовки найдены в строке {header_row}")
+
+    products = []
     seen = set()
 
-    for a in menu.select("a[href]"):
+    for row in source_ws.iter_rows(
+        min_row=header_row + 1,
+        values_only=False
+    ):
 
-        href = a.get("href", "").strip()
+        def get_value(header):
 
-        if not href or href.startswith("#"):
-            continue
+            index = required_headers[header]
 
-        full_url = absolute_url(href)
+            if index >= len(row):
+                return ""
 
-        parsed = urlparse(full_url)
+            cell = row[index]
 
-        if parsed.netloc != urlparse(BASE).netloc:
-            continue
+            # Если ссылка записана как гиперссылка Excel,
+            # используем её адрес.
 
-        path = parsed.path.rstrip("/") + "/"
+            if header == "Посилання":
+                if cell.hyperlink and cell.hyperlink.target:
+                    return cell.hyperlink.target
 
-        if not path or path == "/":
-            continue
+            return cell.value
 
-        if any(x in path for x in (
-            "/quick-order/",
-            "/become-partner/",
-            "/catalog/is-sale/",
-            "/catalog/is-new/",
-            "/catalog/is-action/",
-            "/catalog/is-pred/"
-        )):
-            continue
+        sku = cell_text(get_value("Код"))
+        title = cell_text(get_value("Найменування"))
+        status = cell_text(get_value("Наявність"))
 
-        full_url = BASE + path
+        price = price_text(get_value("Ваша ціна, $"))
 
-        if full_url in seen:
-            continue
-
-        seen.add(full_url)
-        categories.append(full_url)
-
-    if not categories:
-        raise RuntimeError("Категории Dellta не найдены")
-
-    print(f"📂 Найдено категорий: {len(categories)}")
-
-    return categories
-
-
-# =========================
-# LAST PAGE
-# =========================
-
-def get_last_page(soup):
-
-    pages = []
-
-    for a in soup.select("a[href]"):
-
-        href = a.get("href", "")
-
-        match = re.search(r"page=(\d+)", href)
-
-        if match:
-            pages.append(int(match.group(1)))
-
-        pn = a.get("pn", "")
-
-        if str(pn).isdigit():
-            pages.append(int(pn))
-
-    print(
-        f"🔎 Номера страниц в пагинаторе: "
-        f"{sorted(set(pages))}"
-    )
-
-    return max(pages) if pages else 1
-
-
-# =========================
-# PRODUCT PARSING
-# =========================
-
-def parse_product(card):
-
-    sku_el = card.select_one(".dl-pcard__sku")
-
-    sku = ""
-
-    if sku_el:
-        sku = clean(sku_el.get_text())
-
-        sku = re.sub(
-            r"^Код\s*",
-            "",
-            sku,
-            flags=re.IGNORECASE
+        url = absolute_url(
+            cell_text(get_value("Посилання"))
         )
 
-    title_el = card.select_one(".dl-pcard__name")
+        # Пустые строки Excel пропускаем
 
-    title = ""
-    product_url = ""
+        if not any((sku, title, price, status, url)):
+            continue
 
-    if title_el:
-        title = clean(title_el.get_text())
-        product_url = absolute_url(
-            title_el.get("href", "")
-        )
+        # Дедупликация только по ссылке.
+        # Одинаковые артикулы с разными URL сохраняются.
 
-    price = ""
+        key = url.strip().lower()
 
-    dealer_row = card.select_one(
-        ".dl-prices .line-1"
-    )
-
-    if dealer_row:
-
-        price_el = dealer_row.select_one(
-            ".dl-prices__val b"
-        )
-
-        if price_el:
-            price = clean(price_el.get_text())
-
-    status = ""
-
-    buy_area = card.select_one(".dl-pcard__buy")
-
-    if buy_area:
-
-        button = buy_area.select_one(".dl-buy__btn")
-
-        if button:
-
-            txt = button.select_one(".dl-buy__txt")
-            pre = button.select_one(".dl-buy__pre")
-
-            if txt and clean(txt.get_text()):
-                status = clean(txt.get_text())
-
-            elif pre and clean(pre.get_text()):
-                status = clean(pre.get_text())
-
-        else:
-
-            notify = buy_area.select_one("button.notify")
-
-            if notify:
-                status = clean(notify.get_text())
-
-    return [
-        sku,
-        title,
-        price,
-        status,
-        product_url
-    ]
-
-
-# =========================
-# PARSE CATEGORY
-# =========================
-
-def parse_category(cat_url):
-
-    all_items = []
-
-    first_page = get_soup(cat_url)
-
-    last_page = get_last_page(first_page)
-
-    print(
-        f"📄 Страниц: {last_page} | {cat_url}"
-    )
-
-    for page in range(1, last_page + 1):
-
-        if page == 1:
-            soup = first_page
-        else:
-            url = cat_url.rstrip("/") + f"/page={page}/"
-            soup = get_soup(url)
-
-        cards = soup.select("article.dl-pcard")
-
-        print(
-            f"   Страница {page}/{last_page}: "
-            f"{len(cards)} товаров"
-        )
-
-        if not cards:
-
-            if page == 1:
-                print(
-                    f"⚠ Пустая категория, пропускаем: {cat_url}"
-                )
-                return []
-
-            else:
-                print(
-                    f"⚠ Пустая страница {page}, "
-                    f"переходим к следующей категории"
-                )
-                break
-
-        for card in cards:
-
-            item = parse_product(card)
-
-            sku, title, price, status, product_url = item
-
-            if not title:
+        if key:
+            if key in seen:
                 continue
 
-            all_items.append(item)
+            seen.add(key)
 
-        time.sleep(0.3)
+        products.append([
+            sku,
+            title,
+            price,
+            "USD",
+            status,
+            url
+        ])
 
-    return all_items
+    source_wb.close()
+
+    if not products:
+        raise RuntimeError(
+            "В прайсе Dellta не найдено ни одного товара."
+        )
+
+    print(f"📦 Товаров прочитано: {len(products)}")
+
+    return products
 
 
-# =========================
+# ==========================================================
+# CREATE OUR EXCEL
+# ==========================================================
+
+def create_workbook(products):
+
+    print("\n📁 Формируем Dellta_LIVE.xlsx")
+
+    wb = Workbook()
+
+    info = wb.active
+    info.title = "Информация о парсинге"
+
+    ws = wb.create_sheet("Товары")
+
+    ws.append([
+        "Артикул",
+        "Название",
+        "Цена",
+        "Валюта",
+        "Наличие",
+        "Ссылка"
+    ])
+
+    for product in products:
+        ws.append(product)
+
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
+
+    info.append(["Параметр", "Значение"])
+    info.append(["Поставщик", SUPPLIER])
+    info.append(["Дата парсинга", now.strftime("%d.%m.%Y")])
+    info.append(["Время парсинга", now.strftime("%H:%M:%S")])
+    info.append(["Количество товаров", len(products)])
+
+    # Оформление информации
+
+    info.column_dimensions["A"].width = 25
+    info.column_dimensions["B"].width = 30
+
+    for cell in info[1]:
+        cell.font = Font(bold=True)
+
+    # Оформление товаров
+
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(horizontal="center")
+
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+
+    widths = [18, 65, 15, 12, 25, 75]
+
+    for index, width in enumerate(widths, start=1):
+        ws.column_dimensions[
+            ws.cell(row=1, column=index).column_letter
+        ].width = width
+
+    return wb, ws
+
+
+# ==========================================================
 # MAIN
-# =========================
+# ==========================================================
 
 def run_parser():
 
@@ -664,124 +687,61 @@ def run_parser():
 
     try:
 
-        save_status(True, 0, USER, FILE_PATH)
+        save_status(
+            True,
+            0,
+            USER,
+            FILE_PATH
+        )
 
-        # LOGIN
+        # Авторизация
+
         login()
 
-        # CATEGORIES
-        categories = get_categories()
+        save_status(
+            True,
+            20,
+            USER,
+            FILE_PATH
+        )
 
-        if CATEGORY_LIMIT:
-            categories = categories[:CATEGORY_LIMIT]
+        # Скачивание прайса
 
-        total = len(categories)
+        file_content = download_pricelist()
 
-        print(f"🚀 Начинаем обход {total} категорий")
+        save_status(
+            True,
+            50,
+            USER,
+            FILE_PATH
+        )
 
-        wb = Workbook()
+        # Чтение товаров
 
-        info = wb.active
-        info.title = "Информация о парсинге"
+        products = read_pricelist(file_content)
 
-        ws = wb.create_sheet("Товары")
+        save_status(
+            True,
+            70,
+            USER,
+            FILE_PATH
+        )
 
-        ws.append([
-            "КОД",
-            "НАЗВАНИЕ",
-            "ЦЕНА",
-            "НАЛИЧИЕ",
-            "ССЫЛКА"
-        ])
+        # Формирование Excel
 
+        wb, ws = create_workbook(products)
 
-        seen = set()
-        total_products = 0
+        total_products = len(products)
 
-        for i, cat in enumerate(categories, 1):
+        # Передача в Google Sheets и Google Drive
 
-            print(
-                f"\n📦 Категория {i}/{total}: {cat}"
-            )
+        save_status(
+            True,
+            85,
+            USER,
+            FILE_PATH
+        )
 
-            save_status(
-                True,
-                int((i - 1) / total * 100),
-                USER,
-                FILE_PATH
-            )
-
-            items = parse_category(cat)
-
-            for sku, title, price, status, url in items:
-
-                # Проверка дубля по ссылке на товар
-                key = url.strip().lower()
-
-                if not key:
-                    continue
-
-                if key in seen:
-                    continue
-
-                seen.add(key)
-
-                ws.append([
-                    sku,
-                    title,
-                    price,
-                    status,
-                    url
-                ])
-
-                total_products += 1
-
-            print(
-                f"✅ Собрано уникальных товаров: "
-                f"{total_products}"
-            )
-
-            time.sleep(0.3)
-
-        if total_products == 0:
-            raise RuntimeError(
-                "Не найдено ни одного товара. "
-                "Excel не будет сохранён."
-            )
-
-        # Информация о парсинге в Excel
-        now = datetime.now(ZoneInfo("Europe/Kyiv"))
-
-        info.append(["Параметр", "Значение"])
-        info.append(["Поставщик", SUPPLIER])
-        info.append(["Дата парсинга", now.strftime("%d.%m.%Y")])
-        info.append(["Время парсинга", now.strftime("%H:%M:%S")])
-        info.append(["Количество товаров", total_products])
-        
-        # Оформление вкладки с информацией
-        info.column_dimensions["A"].width = 25
-        info.column_dimensions["B"].width = 30
-
-        for cell in info[1]:
-            cell.font = Font(bold=True)
-
-        # Оформление вкладки с товарами
-        for cell in ws[1]:
-            cell.font = Font(bold=True)
-            cell.alignment = Alignment(horizontal="center")
-
-        ws.freeze_panes = "A2"
-        ws.auto_filter.ref = ws.dimensions
-
-        widths = [18, 50, 15, 20, 70]
-
-        for index, width in enumerate(widths, start=1):
-            ws.column_dimensions[
-                ws.cell(row=1, column=index).column_letter
-            ].width = width
-    
-
-        # Передаём данные в Google
         send_to_google(ws, wb)
 
         save_status(
@@ -794,6 +754,7 @@ def run_parser():
         print("\n" + "=" * 45)
         print("✅ DELLTA: ГОТОВО")
         print(f"📦 Всего товаров: {total_products}")
+        print("💵 Валюта: USD")
         print(f"📁 Файл: {FILE_PATH}")
         print("=" * 45)
 
